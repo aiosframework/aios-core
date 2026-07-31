@@ -1,0 +1,7 @@
+model_list: []
+
+general_settings:
+  master_key: "aios-master-key"
+
+litellm_settings:
+  telemetry: false

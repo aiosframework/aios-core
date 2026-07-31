@@ -1,0 +1,51 @@
+name: aios
+
+services:
+
+  postgres:
+    image: postgres:17
+    container_name: aios-postgres
+    restart: unless-stopped
+    env_file:
+      - ../env/infrastructure.env
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:8
+    container_name: aios-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: aios-qdrant
+    restart: unless-stopped
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    container_name: aios-litellm
+    restart: unless-stopped
+    command:
+      - "--config"
+      - "/app/config.yaml"
+    volumes:
+      - ../litellm/config.yaml:/app/config.yaml
+    ports:
+      - "4000:4000"
+    depends_on:
+      - postgres
+      - redis
+      - qdrant
+
+volumes:
+  postgres_data:
+  qdrant_data:
