@@ -48,9 +48,27 @@ class FakeGateway:
 
 
 class FakeConversationRepository:
-    def __init__(self, fail=False):
+    def __init__(
+        self,
+        fail=False,
+        fail_reads=False,
+    ):
         self.fail = fail
+        self.fail_reads = fail_reads
         self.persisted = []
+        self.history = []
+
+    def get_messages(
+        self,
+        session_id: str,
+        limit: int = 20,
+    ):
+        if self.fail_reads:
+            raise SessionRepositoryError(
+                "PostgreSQL conversation repository operation failed."
+            )
+
+        return self.history[-limit:]
 
     def persist_turn(
         self,
@@ -213,3 +231,123 @@ def test_clear_session_deletes_metadata(
     assert repository.deleted == [
         "session-1"
     ]
+
+
+def test_chat_hydrates_empty_redis_from_postgres(
+    monkeypatch,
+):
+    session_repository = FakeSessionRepository()
+    conversation_repository = FakeConversationRepository()
+    memory = FakeMemoryStore()
+
+    conversation_repository.history = [
+        MemoryMessage(
+            role="user",
+            content="previous question",
+        ),
+        MemoryMessage(
+            role="assistant",
+            content="previous answer",
+        ),
+    ]
+
+    configure_engine(
+        monkeypatch,
+        session_repository,
+        memory=memory,
+        conversation_repository=conversation_repository,
+    )
+
+    AIEngine().chat(
+        "new question",
+        profile="free",
+        session_id="session-1",
+    )
+
+    messages = memory.get_messages(
+        "session-1",
+        limit=20,
+    )
+
+    assert [
+        (message.role, message.content)
+        for message in messages
+    ] == [
+        ("user", "previous question"),
+        ("assistant", "previous answer"),
+        ("user", "new question"),
+        ("assistant", "assistant response"),
+    ]
+
+
+def test_get_session_messages_hydrates_from_postgres(
+    monkeypatch,
+):
+    session_repository = FakeSessionRepository()
+    conversation_repository = FakeConversationRepository()
+    memory = FakeMemoryStore()
+
+    conversation_repository.history = [
+        MemoryMessage(
+            role="user",
+            content="persistent question",
+        ),
+        MemoryMessage(
+            role="assistant",
+            content="persistent answer",
+        ),
+    ]
+
+    configure_engine(
+        monkeypatch,
+        session_repository,
+        memory=memory,
+        conversation_repository=conversation_repository,
+    )
+
+    result = AIEngine().get_session_messages(
+        "session-1"
+    )
+
+    assert result == [
+        {
+            "role": "user",
+            "content": "persistent question",
+        },
+        {
+            "role": "assistant",
+            "content": "persistent answer",
+        },
+    ]
+
+    assert len(
+        memory.get_messages(
+            "session-1",
+            limit=20,
+        )
+    ) == 2
+
+
+def test_postgres_history_failure_maps_to_dependency_error(
+    monkeypatch,
+):
+    session_repository = FakeSessionRepository()
+    conversation_repository = FakeConversationRepository(
+        fail_reads=True
+    )
+    memory = FakeMemoryStore()
+
+    configure_engine(
+        monkeypatch,
+        session_repository,
+        memory=memory,
+        conversation_repository=conversation_repository,
+    )
+
+    with pytest.raises(
+        AIEngineDependencyError,
+        match="PostgreSQL conversation repository operation failed",
+    ):
+        AIEngine().get_session_messages(
+            "session-1"
+        )

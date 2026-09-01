@@ -86,6 +86,53 @@ class AIEngine:
             "llm": "gateway_ready" if llm_gateway.is_ready() else "unavailable",
         }
 
+    def _load_history(
+        self,
+        session_id: str,
+    ) -> list[MemoryMessage]:
+        try:
+            history = memory_store.get_messages(
+                session_id,
+                limit=settings.MEMORY_MAX_MESSAGES,
+            )
+        except MemoryStoreError as exc:
+            raise AIEngineDependencyError(str(exc)) from exc
+
+        if history:
+            return history
+
+        try:
+            persistent_messages = (
+                conversation_repository.get_messages(
+                    session_id,
+                    limit=settings.MEMORY_MAX_MESSAGES,
+                )
+            )
+        except SessionRepositoryError as exc:
+            raise AIEngineDependencyError(str(exc)) from exc
+
+        if not persistent_messages:
+            return []
+
+        hydrated_history = [
+            MemoryMessage(
+                role=message.role,
+                content=message.content,
+            )
+            for message in persistent_messages
+        ]
+
+        try:
+            for message in hydrated_history:
+                memory_store.append_message(
+                    session_id,
+                    message,
+                )
+        except MemoryStoreError as exc:
+            raise AIEngineDependencyError(str(exc)) from exc
+
+        return hydrated_history
+
     def chat(
         self,
         message: str,
@@ -108,13 +155,9 @@ class AIEngine:
         except ModelRoutingError as exc:
             raise AIEngineInputError(str(exc)) from exc
 
-        try:
-            history = memory_store.get_messages(
-                selected_session_id,
-                limit=settings.MEMORY_MAX_MESSAGES,
-            )
-        except MemoryStoreError as exc:
-            raise AIEngineDependencyError(str(exc)) from exc
+        history = self._load_history(
+            selected_session_id
+        )
 
         messages = [
             {
@@ -185,13 +228,9 @@ class AIEngine:
                 "session_id must not be empty."
             )
 
-        try:
-            messages = memory_store.get_messages(
-                normalized_session_id,
-                limit=settings.MEMORY_MAX_MESSAGES,
-            )
-        except MemoryStoreError as exc:
-            raise AIEngineDependencyError(str(exc)) from exc
+        messages = self._load_history(
+            normalized_session_id
+        )
 
         return [
             {
