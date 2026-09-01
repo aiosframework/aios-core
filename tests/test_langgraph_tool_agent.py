@@ -397,3 +397,83 @@ def test_graph_enforces_maximum_tool_rounds():
         )
 
     assert len(gateway.calls) == 2
+
+
+def test_graph_marks_tool_execution_as_session_scoped():
+    from src.tools.observability import (
+        ToolExecutionEvent,
+    )
+
+    class RecordingObserver:
+        def __init__(self):
+            self.events = []
+
+        def record(
+            self,
+            event: ToolExecutionEvent,
+        ) -> None:
+            self.events.append(
+                event
+            )
+
+    observer = RecordingObserver()
+
+    registry = ToolRegistry()
+    registry.register(
+        CalculatorTool()
+    )
+
+    gateway = FakeGateway(
+        [
+            {
+                "model": "aios-free",
+                "response": None,
+                "tool_calls": [
+                    tool_call()
+                ],
+            },
+            {
+                "model": "aios-free",
+                "response": "42",
+            },
+        ]
+    )
+
+    llm_agent = LLMAgent(
+        name="assistant",
+        gateway=gateway,
+        router=FakeRouter(),
+        profile="free",
+        conversation_service=(
+            FakeConversationService()
+        ),
+    )
+
+    agent = LangGraphToolAgent(
+        name="assistant",
+        agent=llm_agent,
+        tool_service=ToolService(
+            registry,
+            observer=observer,
+        ),
+        tool_adapter=LLMToolAdapter(
+            registry
+        ),
+    )
+
+    agent.run(
+        AgentRequest(
+            message="calculate",
+            session_id="session-1",
+        )
+    )
+
+    assert len(observer.events) == 1
+    assert (
+        observer.events[0].tool_name
+        == "calculator"
+    )
+    assert (
+        observer.events[0].session_present
+        is True
+    )

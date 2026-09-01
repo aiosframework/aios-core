@@ -1,12 +1,21 @@
+import logging
+from time import perf_counter
+
 from src.tools.base import (
     ToolError,
     ToolRequest,
     ToolResult,
 )
+from src.tools.observability import (
+    ToolExecutionEvent,
+    ToolExecutionObserver,
+)
 from src.tools.registry import (
     ToolRegistry,
     ToolRegistryError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ToolServiceError(RuntimeError):
@@ -25,32 +34,95 @@ class ToolService:
     def __init__(
         self,
         registry: ToolRegistry,
+        observer: ToolExecutionObserver | None = None,
     ):
         self.registry = registry
+        self.observer = observer
+
+    def _record(
+        self,
+        *,
+        tool_name: str,
+        started_at: float,
+        success: bool,
+        error_type: str | None,
+        session_present: bool,
+    ) -> None:
+        if self.observer is None:
+            return
+
+        event = ToolExecutionEvent(
+            tool_name=tool_name,
+            duration_ms=(
+                perf_counter() - started_at
+            )
+            * 1000,
+            success=success,
+            error_type=error_type,
+            session_present=session_present,
+        )
+
+        try:
+            self.observer.record(event)
+        except Exception:
+            logger.warning(
+                "Tool execution observer failed.",
+                exc_info=True,
+            )
 
     def run(
         self,
         name: str,
         request: ToolRequest,
+        *,
+        session_present: bool = False,
     ) -> ToolResult:
-        try:
-            tool = self.registry.get(name)
-        except ToolRegistryError as exc:
-            raise ToolNotFoundError(
-                str(exc)
-            ) from exc
+        started_at = perf_counter()
+        normalized_name = (
+            name.strip().lower()
+            or "<empty>"
+        )
 
         try:
-            result = tool.run(request)
-        except ToolError as exc:
-            raise ToolExecutionError(
-                str(exc)
-            ) from exc
+            try:
+                tool = self.registry.get(name)
+            except ToolRegistryError as exc:
+                raise ToolNotFoundError(
+                    str(exc)
+                ) from exc
 
-        if not isinstance(result, ToolResult):
-            raise ToolExecutionError(
-                f"tool '{name.strip().lower()}' "
-                "returned an invalid result."
+            try:
+                result = tool.run(request)
+            except ToolError as exc:
+                raise ToolExecutionError(
+                    str(exc)
+                ) from exc
+
+            if not isinstance(
+                result,
+                ToolResult,
+            ):
+                raise ToolExecutionError(
+                    f"tool '{normalized_name}' "
+                    "returned an invalid result."
+                )
+
+        except Exception as exc:
+            self._record(
+                tool_name=normalized_name,
+                started_at=started_at,
+                success=False,
+                error_type=type(exc).__name__,
+                session_present=session_present,
             )
+            raise
+
+        self._record(
+            tool_name=normalized_name,
+            started_at=started_at,
+            success=True,
+            error_type=None,
+            session_present=session_present,
+        )
 
         return result

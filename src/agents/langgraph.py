@@ -298,6 +298,10 @@ class LangGraphToolAgent:
                         arguments=call.arguments,
                         context=context.request.context,
                     ),
+                    session_present=(
+                        context.request.session_id
+                        is not None
+                    ),
                 )
             except ToolServiceError as exc:
                 raise AgentError(

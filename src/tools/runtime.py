@@ -1,4 +1,7 @@
 from src.tools.calculator import CalculatorTool
+from src.tools.observability import (
+    LoggingToolExecutionObserver,
+)
 from src.tools.registry import ToolRegistry
 from src.tools.service import ToolService
 
@@ -8,6 +11,11 @@ tool_registry.register(
     CalculatorTool()
 )
 
+tool_execution_observer = (
+    LoggingToolExecutionObserver()
+)
+
 tool_service = ToolService(
-    tool_registry
+    tool_registry,
+    observer=tool_execution_observer,
 )
