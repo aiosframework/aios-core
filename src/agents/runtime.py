@@ -1,4 +1,5 @@
 from src.agents.echo import EchoAgent
+from src.agents.langgraph import LangGraphAgent
 from src.agents.llm import LLMAgent
 from src.agents.registry import AgentRegistry
 from src.core.settings import settings
@@ -18,6 +19,14 @@ conversation_service = ConversationService(
     max_messages=settings.MEMORY_MAX_MESSAGES,
 )
 
+assistant_agent = LLMAgent(
+    name="assistant",
+    gateway=llm_gateway,
+    router=model_router,
+    profile="free",
+    conversation_service=conversation_service,
+)
+
 agent_registry = AgentRegistry()
 
 agent_registry.register(
@@ -25,11 +34,8 @@ agent_registry.register(
 )
 
 agent_registry.register(
-    LLMAgent(
+    LangGraphAgent(
         name="assistant",
-        gateway=llm_gateway,
-        router=model_router,
-        profile="free",
-        conversation_service=conversation_service,
+        agent=assistant_agent,
     )
 )
