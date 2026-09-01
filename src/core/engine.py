@@ -26,11 +26,11 @@ class AIEngine:
                 user=settings.POSTGRES_USER,
                 password=settings.POSTGRES_PASSWORD,
                 connect_timeout=2,
-            ) as connection:
-                with connection.cursor() as cursor:
-                    cursor.execute("SELECT 1")
-                    return cursor.fetchone() == (1,)
-        except Exception:
+            ) as connection, connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                return cursor.fetchone() == (1,)
+        except Exception:  # noqa: BLE001
+            # Health probes must report unavailable instead of propagating dependency errors.
             return False
 
     def _redis_ready(self) -> bool:
@@ -41,7 +41,8 @@ class AIEngine:
                 socket_connect_timeout=2,
             )
             return bool(client.ping())
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Health probes must report unavailable instead of propagating dependency errors.
             return False
 
     def _qdrant_ready(self) -> bool:
@@ -53,7 +54,8 @@ class AIEngine:
             )
             client.get_collections()
             return True
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Health probes must report unavailable instead of propagating dependency errors.
             return False
 
     def _litellm_ready(self) -> bool:
@@ -64,7 +66,8 @@ class AIEngine:
                 timeout=2,
             )
             return response.status_code == 200
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Health probes must report unavailable instead of propagating dependency errors.
             return False
 
     def health(self):

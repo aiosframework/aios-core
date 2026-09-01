@@ -4,7 +4,6 @@ from src.core.engine import AIEngineError, engine
 from src.core.models import ChatRequest, ChatResponse, HealthResponse
 from src.core.settings import settings
 
-
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
