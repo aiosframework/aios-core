@@ -251,16 +251,18 @@ class AIEngine:
             )
 
         try:
-            memory_store.clear(normalized_session_id)
-        except MemoryStoreError as exc:
-            raise AIEngineDependencyError(str(exc)) from exc
-
-        try:
             session_repository.delete(
                 normalized_session_id
             )
         except SessionRepositoryError as exc:
             raise AIEngineDependencyError(str(exc)) from exc
+
+        try:
+            memory_store.clear(
+                normalized_session_id
+            )
+        except MemoryStoreError:
+            pass
 
 
 engine = AIEngine()

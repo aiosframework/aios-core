@@ -381,6 +381,15 @@ class UnavailableMemoryStore(FakeMemoryStore):
         )
 
 
+    def clear(
+        self,
+        session_id: str,
+    ):
+        raise MemoryStoreError(
+            "Redis memory store is unavailable."
+        )
+
+
 def test_chat_succeeds_when_redis_is_unavailable(
     monkeypatch,
 ):
@@ -570,4 +579,74 @@ def test_stale_redis_cache_is_refreshed_from_postgres(
         ("assistant", "old answer"),
         ("user", "outage question"),
         ("assistant", "outage answer"),
+    ]
+
+
+def test_clear_session_succeeds_when_redis_is_unavailable(
+    monkeypatch,
+):
+    session_repository = FakeSessionRepository()
+    conversation_repository = FakeConversationRepository()
+    memory = UnavailableMemoryStore()
+
+    configure_engine(
+        monkeypatch,
+        session_repository,
+        memory=memory,
+        conversation_repository=conversation_repository,
+    )
+
+    AIEngine().clear_session(
+        "session-1"
+    )
+
+    assert session_repository.deleted == [
+        "session-1"
+    ]
+
+
+def test_clear_session_does_not_clear_cache_when_postgres_fails(
+    monkeypatch,
+):
+    session_repository = FakeSessionRepository(
+        fail=True
+    )
+    conversation_repository = FakeConversationRepository()
+    memory = FakeMemoryStore()
+
+    memory.messages["session-1"] = [
+        MemoryMessage(
+            role="user",
+            content="cached question",
+        ),
+        MemoryMessage(
+            role="assistant",
+            content="cached answer",
+        ),
+    ]
+
+    configure_engine(
+        monkeypatch,
+        session_repository,
+        memory=memory,
+        conversation_repository=conversation_repository,
+    )
+
+    with pytest.raises(
+        AIEngineDependencyError,
+        match="PostgreSQL session repository operation failed",
+    ):
+        AIEngine().clear_session(
+            "session-1"
+        )
+
+    assert [
+        (message.role, message.content)
+        for message in memory.get_messages(
+            "session-1",
+            limit=20,
+        )
+    ] == [
+        ("user", "cached question"),
+        ("assistant", "cached answer"),
     ]
