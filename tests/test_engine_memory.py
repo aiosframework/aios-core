@@ -1,6 +1,107 @@
+import pytest
+
 import src.core.engine as engine_module
 from src.core.engine import AIEngine
 from src.memory.base import MemoryMessage
+
+
+class FakeConversationRepository:
+    def __init__(self):
+        self.history: dict[str, list[MemoryMessage]] = {}
+        self.persisted = []
+
+    def get_messages(
+        self,
+        session_id: str,
+        limit: int = 20,
+    ):
+        return self.history.get(
+            session_id,
+            [],
+        )[-limit:]
+
+    def persist_turn(
+        self,
+        session_id: str,
+        profile: str,
+        user_content: str,
+        assistant_content: str,
+    ):
+        self.persisted.append(
+            (
+                session_id,
+                profile,
+                user_content,
+                assistant_content,
+            )
+        )
+
+        self.history.setdefault(
+            session_id,
+            [],
+        ).extend(
+            [
+                MemoryMessage(
+                    role="user",
+                    content=user_content,
+                ),
+                MemoryMessage(
+                    role="assistant",
+                    content=assistant_content,
+                ),
+            ]
+        )
+
+
+class FakeSessionRepository:
+    def __init__(
+        self,
+        conversation_repository,
+    ):
+        self.conversation_repository = (
+            conversation_repository
+        )
+        self.deleted = []
+
+    def delete(
+        self,
+        session_id: str,
+    ):
+        self.deleted.append(session_id)
+
+        self.conversation_repository.history.pop(
+            session_id,
+            None,
+        )
+
+        return True
+
+
+@pytest.fixture(autouse=True)
+def isolate_persistent_repositories(
+    monkeypatch,
+):
+    conversation_repository = (
+        FakeConversationRepository()
+    )
+
+    session_repository = FakeSessionRepository(
+        conversation_repository
+    )
+
+    monkeypatch.setattr(
+        engine_module,
+        "conversation_repository",
+        conversation_repository,
+    )
+
+    monkeypatch.setattr(
+        engine_module,
+        "session_repository",
+        session_repository,
+    )
+
+    return conversation_repository
 
 
 class FakeMemoryStore:
@@ -20,6 +121,13 @@ class FakeMemoryStore:
         message: MemoryMessage,
     ):
         self.messages.setdefault(session_id, []).append(message)
+
+    def replace_messages(
+        self,
+        session_id: str,
+        messages: list[MemoryMessage],
+    ):
+        self.messages[session_id] = list(messages)
 
     def clear(self, session_id: str):
         self.messages.pop(session_id, None)
@@ -76,7 +184,10 @@ def test_chat_persists_conversation(monkeypatch):
     ]
 
 
-def test_chat_sends_previous_history(monkeypatch):
+def test_chat_sends_previous_history(
+    monkeypatch,
+    isolate_persistent_repositories,
+):
     memory = FakeMemoryStore()
     gateway = FakeGateway()
 
@@ -90,6 +201,12 @@ def test_chat_sends_previous_history(monkeypatch):
             content="Nice to meet you",
         ),
     ]
+
+    isolate_persistent_repositories.history[
+        "session-1"
+    ] = list(
+        memory.messages["session-1"]
+    )
 
     monkeypatch.setattr(engine_module, "memory_store", memory)
     monkeypatch.setattr(engine_module, "model_router", FakeRouter())
@@ -131,12 +248,21 @@ def test_chat_generates_session_id(monkeypatch):
     assert result["session_id"]
 
 
-def test_get_session_messages(monkeypatch):
+def test_get_session_messages(
+    monkeypatch,
+    isolate_persistent_repositories,
+):
     memory = FakeMemoryStore()
     memory.messages["session-1"] = [
         MemoryMessage(role="user", content="hello"),
         MemoryMessage(role="assistant", content="hi"),
     ]
+
+    isolate_persistent_repositories.history[
+        "session-1"
+    ] = list(
+        memory.messages["session-1"]
+    )
 
     monkeypatch.setattr(engine_module, "memory_store", memory)
 

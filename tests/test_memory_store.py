@@ -1,3 +1,5 @@
+import json
+
 import redis
 
 from src.memory.base import MemoryMessage
@@ -182,3 +184,111 @@ def test_redis_failure_is_wrapped():
         assert str(exc) == "Redis memory store is unavailable."
     else:
         raise AssertionError("Expected MemoryStoreError")
+
+
+
+class RecordingPipeline:
+    def __init__(self, client):
+        self.client = client
+
+    def __enter__(self):
+        return self
+
+    def __exit__(
+        self,
+        exc_type,
+        exc_value,
+        traceback,
+    ):
+        return False
+
+    def delete(self, key):
+        self.client.commands.append(
+            ("delete", key)
+        )
+        return self
+
+    def rpush(self, key, *values):
+        self.client.commands.append(
+            ("rpush", key, values)
+        )
+        return self
+
+    def expire(self, key, ttl):
+        self.client.commands.append(
+            ("expire", key, ttl)
+        )
+        return self
+
+    def execute(self):
+        self.client.commands.append(
+            ("execute",)
+        )
+        return []
+
+
+class RecordingRedis:
+    def __init__(self):
+        self.commands = []
+
+    def pipeline(self, transaction=True):
+        assert transaction is True
+
+        return RecordingPipeline(self)
+
+
+def test_replace_messages_uses_atomic_pipeline():
+    client = RecordingRedis()
+
+    store = RedisMemoryStore(
+        client=client,
+        ttl_seconds=1800,
+    )
+
+    store.replace_messages(
+        "session-1",
+        [
+            MemoryMessage(
+                role="user",
+                content="hello",
+            ),
+            MemoryMessage(
+                role="assistant",
+                content="hi",
+            ),
+        ],
+    )
+
+    assert client.commands[0] == (
+        "delete",
+        "aios:memory:session-1",
+    )
+
+    command, key, payloads = client.commands[1]
+
+    assert command == "rpush"
+    assert key == "aios:memory:session-1"
+
+    assert [
+        json.loads(payload)
+        for payload in payloads
+    ] == [
+        {
+            "role": "user",
+            "content": "hello",
+        },
+        {
+            "role": "assistant",
+            "content": "hi",
+        },
+    ]
+
+    assert client.commands[2] == (
+        "expire",
+        "aios:memory:session-1",
+        1800,
+    )
+
+    assert client.commands[3] == (
+        "execute",
+    )

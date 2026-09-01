@@ -5,7 +5,7 @@ from src.core.engine import (
     AIEngine,
     AIEngineDependencyError,
 )
-from src.memory.base import MemoryMessage
+from src.memory.base import MemoryMessage, MemoryStoreError
 from src.sessions.base import SessionRepositoryError
 
 
@@ -29,6 +29,13 @@ class FakeMemoryStore:
             session_id,
             [],
         ).append(message)
+
+    def replace_messages(
+        self,
+        session_id: str,
+        messages: list[MemoryMessage],
+    ):
+        self.messages[session_id] = list(messages)
 
     def clear(self, session_id: str):
         self.messages.pop(session_id, None)
@@ -351,3 +358,216 @@ def test_postgres_history_failure_maps_to_dependency_error(
         AIEngine().get_session_messages(
             "session-1"
         )
+
+
+
+class UnavailableMemoryStore(FakeMemoryStore):
+    def get_messages(
+        self,
+        session_id: str,
+        limit: int = 20,
+    ):
+        raise MemoryStoreError(
+            "Redis memory store is unavailable."
+        )
+
+    def replace_messages(
+        self,
+        session_id: str,
+        messages: list[MemoryMessage],
+    ):
+        raise MemoryStoreError(
+            "Redis memory store is unavailable."
+        )
+
+
+def test_chat_succeeds_when_redis_is_unavailable(
+    monkeypatch,
+):
+    session_repository = FakeSessionRepository()
+    conversation_repository = FakeConversationRepository()
+    memory = UnavailableMemoryStore()
+
+    configure_engine(
+        monkeypatch,
+        session_repository,
+        memory=memory,
+        conversation_repository=conversation_repository,
+    )
+
+    result = AIEngine().chat(
+        "hello",
+        profile="free",
+        session_id="session-1",
+    )
+
+    assert result == {
+        "session_id": "session-1",
+        "model": "model-free",
+        "response": "assistant response",
+    }
+
+    assert conversation_repository.persisted == [
+        (
+            "session-1",
+            "free",
+            "hello",
+            "assistant response",
+        )
+    ]
+
+
+def test_session_read_uses_postgres_when_redis_is_unavailable(
+    monkeypatch,
+):
+    session_repository = FakeSessionRepository()
+    conversation_repository = FakeConversationRepository()
+    memory = UnavailableMemoryStore()
+
+    conversation_repository.history = [
+        MemoryMessage(
+            role="user",
+            content="persistent question",
+        ),
+        MemoryMessage(
+            role="assistant",
+            content="persistent answer",
+        ),
+    ]
+
+    configure_engine(
+        monkeypatch,
+        session_repository,
+        memory=memory,
+        conversation_repository=conversation_repository,
+    )
+
+    result = AIEngine().get_session_messages(
+        "session-1"
+    )
+
+    assert result == [
+        {
+            "role": "user",
+            "content": "persistent question",
+        },
+        {
+            "role": "assistant",
+            "content": "persistent answer",
+        },
+    ]
+
+
+def test_postgres_failure_does_not_update_cache(
+    monkeypatch,
+):
+    session_repository = FakeSessionRepository()
+    conversation_repository = FakeConversationRepository(
+        fail=True
+    )
+    memory = FakeMemoryStore()
+
+    configure_engine(
+        monkeypatch,
+        session_repository,
+        memory=memory,
+        conversation_repository=conversation_repository,
+    )
+
+    with pytest.raises(
+        AIEngineDependencyError,
+        match="PostgreSQL conversation repository operation failed",
+    ):
+        AIEngine().chat(
+            "hello",
+            profile="free",
+            session_id="session-1",
+        )
+
+    assert memory.get_messages(
+        "session-1",
+        limit=20,
+    ) == []
+
+
+def test_stale_redis_cache_is_refreshed_from_postgres(
+    monkeypatch,
+):
+    session_repository = FakeSessionRepository()
+    conversation_repository = FakeConversationRepository()
+    memory = FakeMemoryStore()
+
+    memory.messages["session-1"] = [
+        MemoryMessage(
+            role="user",
+            content="old question",
+        ),
+        MemoryMessage(
+            role="assistant",
+            content="old answer",
+        ),
+    ]
+
+    conversation_repository.history = [
+        MemoryMessage(
+            role="user",
+            content="old question",
+        ),
+        MemoryMessage(
+            role="assistant",
+            content="old answer",
+        ),
+        MemoryMessage(
+            role="user",
+            content="outage question",
+        ),
+        MemoryMessage(
+            role="assistant",
+            content="outage answer",
+        ),
+    ]
+
+    configure_engine(
+        monkeypatch,
+        session_repository,
+        memory=memory,
+        conversation_repository=conversation_repository,
+    )
+
+    result = AIEngine().get_session_messages(
+        "session-1"
+    )
+
+    assert result == [
+        {
+            "role": "user",
+            "content": "old question",
+        },
+        {
+            "role": "assistant",
+            "content": "old answer",
+        },
+        {
+            "role": "user",
+            "content": "outage question",
+        },
+        {
+            "role": "assistant",
+            "content": "outage answer",
+        },
+    ]
+
+    cached = memory.get_messages(
+        "session-1",
+        limit=20,
+    )
+
+    assert [
+        (message.role, message.content)
+        for message in cached
+    ] == [
+        ("user", "old question"),
+        ("assistant", "old answer"),
+        ("user", "outage question"),
+        ("assistant", "outage answer"),
+    ]

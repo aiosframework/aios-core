@@ -21,6 +21,12 @@ class MemoryStore(Protocol):
         limit: int = 20,
     ) -> list[MemoryMessage]: ...
 
+    def replace_messages(
+        self,
+        session_id: str,
+        messages: list[MemoryMessage],
+    ) -> None: ...
+
     def clear(self, session_id: str) -> None: ...
 
 

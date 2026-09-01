@@ -95,11 +95,8 @@ class AIEngine:
                 session_id,
                 limit=settings.MEMORY_MAX_MESSAGES,
             )
-        except MemoryStoreError as exc:
-            raise AIEngineDependencyError(str(exc)) from exc
-
-        if history:
-            return history
+        except MemoryStoreError:
+            history = []
 
         try:
             persistent_messages = (
@@ -111,10 +108,7 @@ class AIEngine:
         except SessionRepositoryError as exc:
             raise AIEngineDependencyError(str(exc)) from exc
 
-        if not persistent_messages:
-            return []
-
-        hydrated_history = [
+        persistent_history = [
             MemoryMessage(
                 role=message.role,
                 content=message.content,
@@ -122,16 +116,16 @@ class AIEngine:
             for message in persistent_messages
         ]
 
-        try:
-            for message in hydrated_history:
-                memory_store.append_message(
+        if history != persistent_history:
+            try:
+                memory_store.replace_messages(
                     session_id,
-                    message,
+                    persistent_history,
                 )
-        except MemoryStoreError as exc:
-            raise AIEngineDependencyError(str(exc)) from exc
+            except MemoryStoreError:
+                pass
 
-        return hydrated_history
+        return persistent_history
 
     def chat(
         self,
@@ -183,25 +177,6 @@ class AIEngine:
             raise AIEngineError(str(exc)) from exc
 
         try:
-            memory_store.append_message(
-                selected_session_id,
-                MemoryMessage(
-                    role="user",
-                    content=message,
-                ),
-            )
-
-            memory_store.append_message(
-                selected_session_id,
-                MemoryMessage(
-                    role="assistant",
-                    content=result["response"],
-                ),
-            )
-        except MemoryStoreError as exc:
-            raise AIEngineDependencyError(str(exc)) from exc
-
-        try:
             conversation_repository.persist_turn(
                 session_id=selected_session_id,
                 profile=profile,
@@ -210,6 +185,30 @@ class AIEngine:
             )
         except SessionRepositoryError as exc:
             raise AIEngineDependencyError(str(exc)) from exc
+
+        updated_history = [
+            *history,
+            MemoryMessage(
+                role="user",
+                content=message,
+            ),
+            MemoryMessage(
+                role="assistant",
+                content=result["response"],
+            ),
+        ]
+
+        updated_history = updated_history[
+            -settings.MEMORY_MAX_MESSAGES:
+        ]
+
+        try:
+            memory_store.replace_messages(
+                selected_session_id,
+                updated_history,
+            )
+        except MemoryStoreError:
+            pass
 
         return {
             "session_id": selected_session_id,

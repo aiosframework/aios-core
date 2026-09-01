@@ -49,6 +49,45 @@ class RedisMemoryStore:
                 "Redis memory store is unavailable."
             ) from exc
 
+    def replace_messages(
+        self,
+        session_id: str,
+        messages: list[MemoryMessage],
+    ) -> None:
+        key = self._key(session_id)
+
+        payloads = [
+            json.dumps(
+                {
+                    "role": message.role,
+                    "content": message.content,
+                }
+            )
+            for message in messages
+        ]
+
+        try:
+            with self.client.pipeline(
+                transaction=True
+            ) as pipeline:
+                pipeline.delete(key)
+
+                if payloads:
+                    pipeline.rpush(
+                        key,
+                        *payloads,
+                    )
+                    pipeline.expire(
+                        key,
+                        self.ttl_seconds,
+                    )
+
+                pipeline.execute()
+        except redis.RedisError as exc:
+            raise MemoryStoreError(
+                "Redis memory store is unavailable."
+            ) from exc
+
     def get_messages(
         self,
         session_id: str,
