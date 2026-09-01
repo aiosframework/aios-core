@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from src.agents.base import (
     AgentError,
     AgentRequest,
@@ -6,15 +8,25 @@ from src.agents.base import (
 from src.llm.gateway import (
     LiteLLMGateway,
     LLMGatewayError,
+    LLMToolDefinition,
 )
 from src.llm.router import (
     ModelRouter,
     ModelRoutingError,
 )
+from src.memory.base import MemoryMessage
 from src.sessions.conversation_service import (
     ConversationService,
     ConversationServiceError,
 )
+
+
+@dataclass
+class LLMRunContext:
+    request: AgentRequest
+    model: str
+    history: list[MemoryMessage]
+    messages: list[dict[str, object]]
 
 
 class LLMAgent:
@@ -36,10 +48,10 @@ class LLMAgent:
     def name(self) -> str:
         return self._name
 
-    def run(
+    def prepare(
         self,
         request: AgentRequest,
-    ) -> AgentResult:
+    ) -> LLMRunContext:
         try:
             model = self.router.select(
                 self.profile
@@ -49,7 +61,7 @@ class LLMAgent:
                 str(exc)
             ) from exc
 
-        history = []
+        history: list[MemoryMessage] = []
 
         if (
             request.session_id is not None
@@ -66,7 +78,7 @@ class LLMAgent:
                     str(exc)
                 ) from exc
 
-        messages = [
+        messages: list[dict[str, object]] = [
             {
                 "role": item.role,
                 "content": item.content,
@@ -81,15 +93,50 @@ class LLMAgent:
             }
         )
 
+        return LLMRunContext(
+            request=request,
+            model=model,
+            history=history,
+            messages=messages,
+        )
+
+    def complete(
+        self,
+        context: LLMRunContext,
+        tools: list[LLMToolDefinition] | None = None,
+    ) -> dict[str, object]:
         try:
-            result = self.gateway.chat(
-                messages,
-                model=model,
+            if tools is None:
+                return self.gateway.chat(
+                    context.messages,
+                    model=context.model,
+                )
+
+            return self.gateway.chat(
+                context.messages,
+                model=context.model,
+                tools=tools,
             )
         except LLMGatewayError as exc:
             raise AgentError(
                 str(exc)
             ) from exc
+
+    def finalize(
+        self,
+        context: LLMRunContext,
+        response: object,
+    ) -> AgentResult:
+        if (
+            not isinstance(response, str)
+            or not response.strip()
+        ):
+            raise AgentError(
+                f"LLM agent '{self.name}' "
+                "did not return a final response."
+            )
+
+        request = context.request
 
         if (
             request.session_id is not None
@@ -100,8 +147,8 @@ class LLMAgent:
                     session_id=request.session_id,
                     profile=self.profile,
                     user_content=request.message,
-                    assistant_content=result["response"],
-                    history=history,
+                    assistant_content=response,
+                    history=context.history,
                 )
             except ConversationServiceError as exc:
                 raise AgentError(
@@ -109,10 +156,22 @@ class LLMAgent:
                 ) from exc
 
         return AgentResult(
-            response=result["response"],
+            response=response,
             metadata={
                 "agent": self.name,
                 "profile": self.profile,
-                "model": result["model"],
+                "model": context.model,
             },
+        )
+
+    def run(
+        self,
+        request: AgentRequest,
+    ) -> AgentResult:
+        context = self.prepare(request)
+        result = self.complete(context)
+
+        return self.finalize(
+            context,
+            result.get("response"),
         )
