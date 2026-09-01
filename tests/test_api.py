@@ -268,7 +268,10 @@ def test_agents_lists_registered_agents():
 
     assert response.status_code == 200
     assert response.json() == {
-        "agents": ["echo"]
+        "agents": [
+            "assistant",
+            "echo",
+        ]
     }
 
 
