@@ -9,6 +9,8 @@ from src.llm.gateway import LLMGatewayError, llm_gateway
 from src.llm.router import ModelRoutingError, model_router
 from src.memory.base import MemoryMessage, MemoryStoreError
 from src.memory.runtime import memory_store
+from src.sessions.base import SessionRepositoryError
+from src.sessions.runtime import session_repository
 
 
 class AIEngineError(RuntimeError):
@@ -153,6 +155,15 @@ class AIEngine:
         except MemoryStoreError as exc:
             raise AIEngineDependencyError(str(exc)) from exc
 
+        try:
+            session_repository.record_turn(
+                selected_session_id,
+                profile,
+                message_increment=2,
+            )
+        except SessionRepositoryError as exc:
+            raise AIEngineDependencyError(str(exc)) from exc
+
         return {
             "session_id": selected_session_id,
             **result,
@@ -200,6 +211,13 @@ class AIEngine:
         try:
             memory_store.clear(normalized_session_id)
         except MemoryStoreError as exc:
+            raise AIEngineDependencyError(str(exc)) from exc
+
+        try:
+            session_repository.delete(
+                normalized_session_id
+            )
+        except SessionRepositoryError as exc:
             raise AIEngineDependencyError(str(exc)) from exc
 
 
