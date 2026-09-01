@@ -1,3 +1,5 @@
+import redis
+
 from src.memory.base import MemoryMessage
 from src.memory.redis_store import RedisMemoryStore
 
@@ -153,3 +155,30 @@ def test_rejects_invalid_limit():
         assert str(exc) == "limit must be greater than zero."
     else:
         raise AssertionError("Expected ValueError")
+
+
+class FailingRedis(FakeRedis):
+    def rpush(self, key: str, value: str):
+        raise redis.ConnectionError("redis unavailable")
+
+    def lrange(self, key: str, start: int, end: int):
+        raise redis.ConnectionError("redis unavailable")
+
+    def delete(self, key: str):
+        raise redis.ConnectionError("redis unavailable")
+
+
+def test_redis_failure_is_wrapped():
+    from src.memory.base import MemoryStoreError
+
+    store = RedisMemoryStore(
+        client=FailingRedis(),
+        ttl_seconds=1800,
+    )
+
+    try:
+        store.get_messages("session-1")
+    except MemoryStoreError as exc:
+        assert str(exc) == "Redis memory store is unavailable."
+    else:
+        raise AssertionError("Expected MemoryStoreError")

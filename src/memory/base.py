@@ -22,3 +22,8 @@ class MemoryStore(Protocol):
     ) -> list[MemoryMessage]: ...
 
     def clear(self, session_id: str) -> None: ...
+
+
+
+class MemoryStoreError(RuntimeError):
+    pass

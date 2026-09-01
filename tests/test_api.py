@@ -236,3 +236,28 @@ def test_clear_session(monkeypatch):
     }
 
     assert cleared == ["session-123"]
+
+
+def test_memory_dependency_error_maps_to_503(monkeypatch):
+    from src.core.engine import AIEngineDependencyError
+
+    def fail_chat(
+        message: str,
+        profile: str = "free",
+        session_id: str | None = None,
+    ):
+        raise AIEngineDependencyError(
+            "Redis memory store is unavailable."
+        )
+
+    monkeypatch.setattr(engine, "chat", fail_chat)
+
+    response = client.post(
+        "/chat",
+        json={"message": "hello"},
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Redis memory store is unavailable."
+    }

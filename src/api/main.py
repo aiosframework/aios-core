@@ -1,6 +1,12 @@
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 
-from src.core.engine import AIEngineError, AIEngineInputError, engine
+from src.core.engine import (
+    AIEngineDependencyError,
+    AIEngineError,
+    AIEngineInputError,
+    engine,
+)
 from src.core.models import (
     ChatRequest,
     ChatResponse,
@@ -17,6 +23,14 @@ app = FastAPI(
     version=settings.APP_VERSION,
     description="Artificial Intelligence Operating System",
 )
+
+
+@app.exception_handler(AIEngineDependencyError)
+async def dependency_error_handler(_, exc: AIEngineDependencyError):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": str(exc)},
+    )
 
 
 @app.get("/")

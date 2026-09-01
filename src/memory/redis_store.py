@@ -2,7 +2,7 @@ import json
 
 import redis
 
-from src.memory.base import MemoryMessage
+from src.memory.base import MemoryMessage, MemoryStoreError
 
 
 class RedisMemoryStore:
@@ -41,8 +41,13 @@ class RedisMemoryStore:
             }
         )
 
-        self.client.rpush(key, payload)
-        self.client.expire(key, self.ttl_seconds)
+        try:
+            self.client.rpush(key, payload)
+            self.client.expire(key, self.ttl_seconds)
+        except redis.RedisError as exc:
+            raise MemoryStoreError(
+                "Redis memory store is unavailable."
+            ) from exc
 
     def get_messages(
         self,
@@ -54,16 +59,31 @@ class RedisMemoryStore:
 
         key = self._key(session_id)
 
-        raw_messages = self.client.lrange(
-            key,
-            -limit,
-            -1,
-        )
+        try:
+            raw_messages = self.client.lrange(
+                key,
+                -limit,
+                -1,
+            )
+        except redis.RedisError as exc:
+            raise MemoryStoreError(
+                "Redis memory store is unavailable."
+            ) from exc
 
-        return [
-            MemoryMessage(**json.loads(raw_message))
-            for raw_message in raw_messages
-        ]
+        try:
+            return [
+                MemoryMessage(**json.loads(raw_message))
+                for raw_message in raw_messages
+            ]
+        except (json.JSONDecodeError, TypeError) as exc:
+            raise MemoryStoreError(
+                "Redis memory store contains invalid message data."
+            ) from exc
 
     def clear(self, session_id: str) -> None:
-        self.client.delete(self._key(session_id))
+        try:
+            self.client.delete(self._key(session_id))
+        except redis.RedisError as exc:
+            raise MemoryStoreError(
+                "Redis memory store is unavailable."
+            ) from exc

@@ -7,7 +7,7 @@ from qdrant_client import QdrantClient
 from src.core.settings import settings
 from src.llm.gateway import LLMGatewayError, llm_gateway
 from src.llm.router import ModelRoutingError, model_router
-from src.memory.base import MemoryMessage
+from src.memory.base import MemoryMessage, MemoryStoreError
 from src.memory.runtime import memory_store
 
 
@@ -16,6 +16,10 @@ class AIEngineError(RuntimeError):
 
 
 class AIEngineInputError(ValueError):
+    pass
+
+
+class AIEngineDependencyError(RuntimeError):
     pass
 
 
@@ -99,10 +103,13 @@ class AIEngine:
         except ModelRoutingError as exc:
             raise AIEngineInputError(str(exc)) from exc
 
-        history = memory_store.get_messages(
-            selected_session_id,
-            limit=settings.MEMORY_MAX_MESSAGES,
-        )
+        try:
+            history = memory_store.get_messages(
+                selected_session_id,
+                limit=settings.MEMORY_MAX_MESSAGES,
+            )
+        except MemoryStoreError as exc:
+            raise AIEngineDependencyError(str(exc)) from exc
 
         messages = [
             {
@@ -127,21 +134,24 @@ class AIEngine:
         except LLMGatewayError as exc:
             raise AIEngineError(str(exc)) from exc
 
-        memory_store.append_message(
-            selected_session_id,
-            MemoryMessage(
-                role="user",
-                content=message,
-            ),
-        )
+        try:
+            memory_store.append_message(
+                selected_session_id,
+                MemoryMessage(
+                    role="user",
+                    content=message,
+                ),
+            )
 
-        memory_store.append_message(
-            selected_session_id,
-            MemoryMessage(
-                role="assistant",
-                content=result["response"],
-            ),
-        )
+            memory_store.append_message(
+                selected_session_id,
+                MemoryMessage(
+                    role="assistant",
+                    content=result["response"],
+                ),
+            )
+        except MemoryStoreError as exc:
+            raise AIEngineDependencyError(str(exc)) from exc
 
         return {
             "session_id": selected_session_id,
@@ -160,10 +170,13 @@ class AIEngine:
                 "session_id must not be empty."
             )
 
-        messages = memory_store.get_messages(
-            normalized_session_id,
-            limit=settings.MEMORY_MAX_MESSAGES,
-        )
+        try:
+            messages = memory_store.get_messages(
+                normalized_session_id,
+                limit=settings.MEMORY_MAX_MESSAGES,
+            )
+        except MemoryStoreError as exc:
+            raise AIEngineDependencyError(str(exc)) from exc
 
         return [
             {
@@ -184,7 +197,10 @@ class AIEngine:
                 "session_id must not be empty."
             )
 
-        memory_store.clear(normalized_session_id)
+        try:
+            memory_store.clear(normalized_session_id)
+        except MemoryStoreError as exc:
+            raise AIEngineDependencyError(str(exc)) from exc
 
 
 engine = AIEngine()
