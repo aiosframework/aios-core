@@ -1,7 +1,12 @@
 import httpx
 import pytest
 
-from src.llm.gateway import LiteLLMGateway, LLMGatewayError
+from src.llm.gateway import (
+    LiteLLMGateway,
+    LLMGatewayError,
+    LLMToolCall,
+    LLMToolDefinition,
+)
 
 
 @pytest.fixture
@@ -198,3 +203,266 @@ def test_chat_disables_reasoning_output(
         "enabled": False,
         "exclude": True,
     }
+
+
+def test_chat_sends_tool_definitions(
+    monkeypatch,
+    gateway,
+):
+    captured = {}
+
+    def fake_post(*args, **kwargs):
+        captured["json"] = kwargs["json"]
+
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                "no tool needed"
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        fake_post,
+    )
+
+    result = gateway.chat(
+        [
+            {
+                "role": "user",
+                "content": "hello",
+            }
+        ],
+        tools=[
+            LLMToolDefinition(
+                name="calculator",
+                description="Performs arithmetic.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "a": {
+                            "type": "number",
+                        }
+                    },
+                },
+            )
+        ],
+    )
+
+    assert captured["json"]["tools"] == [
+        {
+            "type": "function",
+            "function": {
+                "name": "calculator",
+                "description": (
+                    "Performs arithmetic."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "a": {
+                            "type": "number",
+                        }
+                    },
+                },
+            },
+        }
+    ]
+
+    assert (
+        captured["json"]["tool_choice"]
+        == "auto"
+    )
+
+    assert result == {
+        "model": "aios-free",
+        "response": "no tool needed",
+    }
+
+
+def test_chat_parses_tool_call(
+    monkeypatch,
+    gateway,
+):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call-1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "calculator",
+                                        "arguments": (
+                                            '{"operation":"multiply",'
+                                            '"a":6,"b":7}'
+                                        ),
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            },
+        ),
+    )
+
+    result = gateway.chat(
+        [
+            {
+                "role": "user",
+                "content": "What is 6 times 7?",
+            }
+        ],
+        tools=[
+            LLMToolDefinition(
+                name="calculator",
+                description="Performs arithmetic.",
+                parameters={
+                    "type": "object",
+                },
+            )
+        ],
+    )
+
+    assert result == {
+        "model": "aios-free",
+        "response": None,
+        "tool_calls": [
+            LLMToolCall(
+                id="call-1",
+                name="calculator",
+                arguments={
+                    "operation": "multiply",
+                    "a": 6,
+                    "b": 7,
+                },
+            )
+        ],
+    }
+
+
+def test_chat_rejects_invalid_tool_arguments(
+    monkeypatch,
+    gateway,
+):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call-1",
+                                    "function": {
+                                        "name": "calculator",
+                                        "arguments": (
+                                            "{not-json}"
+                                        ),
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            },
+        ),
+    )
+
+    with pytest.raises(
+        LLMGatewayError,
+        match="invalid tool arguments",
+    ):
+        gateway.chat(
+            [
+                {
+                    "role": "user",
+                    "content": "calculate",
+                }
+            ],
+            tools=[
+                LLMToolDefinition(
+                    name="calculator",
+                    description="Calculator.",
+                    parameters={
+                        "type": "object",
+                    },
+                )
+            ],
+        )
+
+
+def test_chat_rejects_non_object_tool_arguments(
+    monkeypatch,
+    gateway,
+):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call-1",
+                                    "function": {
+                                        "name": "calculator",
+                                        "arguments": (
+                                            "[6, 7]"
+                                        ),
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            },
+        ),
+    )
+
+    with pytest.raises(
+        LLMGatewayError,
+        match="invalid tool arguments",
+    ):
+        gateway.chat(
+            [
+                {
+                    "role": "user",
+                    "content": "calculate",
+                }
+            ],
+            tools=[
+                LLMToolDefinition(
+                    name="calculator",
+                    description="Calculator.",
+                    parameters={
+                        "type": "object",
+                    },
+                )
+            ],
+        )
