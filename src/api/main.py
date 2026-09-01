@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
+from src.agents.runtime import agent_registry
 from src.core.engine import (
     AIEngineDependencyError,
     AIEngineError,
@@ -8,6 +9,9 @@ from src.core.engine import (
     engine,
 )
 from src.core.models import (
+    AgentRunRequest,
+    AgentRunResponse,
+    AgentsResponse,
     ChatRequest,
     ChatResponse,
     HealthResponse,
@@ -54,6 +58,43 @@ def chat(request: ChatRequest):
             request.message,
             profile=request.profile,
             session_id=request.session_id,
+        )
+    except AIEngineInputError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+    except AIEngineError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=str(exc),
+        ) from exc
+
+
+@app.get(
+    "/agents",
+    response_model=AgentsResponse,
+)
+def agents():
+    return {
+        "agents": agent_registry.names()
+    }
+
+
+@app.post(
+    "/agents/{agent_name}/run",
+    response_model=AgentRunResponse,
+)
+def run_agent(
+    agent_name: str,
+    request: AgentRunRequest,
+):
+    try:
+        return engine.run_agent(
+            agent_name,
+            request.message,
+            session_id=request.session_id,
+            context=request.context,
         )
     except AIEngineInputError as exc:
         raise HTTPException(

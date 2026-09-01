@@ -46,3 +46,27 @@ class SessionMessagesResponse(BaseModel):
 class SessionClearResponse(BaseModel):
     session_id: str
     status: str
+
+
+class AgentsResponse(BaseModel):
+    agents: list[str]
+
+
+class AgentRunRequest(BaseModel):
+    message: str = Field(
+        min_length=1,
+        max_length=20000,
+    )
+    session_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+    )
+    context: dict[str, object] = Field(
+        default_factory=dict
+    )
+
+
+class AgentRunResponse(BaseModel):
+    response: str
+    metadata: dict[str, object]

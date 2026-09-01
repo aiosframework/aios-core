@@ -261,3 +261,150 @@ def test_memory_dependency_error_maps_to_503(monkeypatch):
     assert response.json() == {
         "detail": "Redis memory store is unavailable."
     }
+
+
+def test_agents_lists_registered_agents():
+    response = client.get("/agents")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "agents": ["echo"]
+    }
+
+
+def test_run_agent(monkeypatch):
+    calls = []
+
+    def fake_run_agent(
+        agent_name: str,
+        message: str,
+        session_id: str | None = None,
+        context=None,
+    ):
+        calls.append(
+            (
+                agent_name,
+                message,
+                session_id,
+                context,
+            )
+        )
+
+        return {
+            "response": message,
+            "metadata": {
+                "agent": agent_name,
+            },
+        }
+
+    monkeypatch.setattr(
+        engine,
+        "run_agent",
+        fake_run_agent,
+    )
+
+    response = client.post(
+        "/agents/echo/run",
+        json={
+            "message": "hello",
+            "session_id": "session-123",
+            "context": {
+                "source": "api-test",
+            },
+        },
+    )
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "response": "hello",
+        "metadata": {
+            "agent": "echo",
+        },
+    }
+
+    assert calls == [
+        (
+            "echo",
+            "hello",
+            "session-123",
+            {
+                "source": "api-test",
+            },
+        )
+    ]
+
+
+def test_run_agent_maps_input_error_to_400(
+    monkeypatch,
+):
+    def fail_run_agent(
+        agent_name: str,
+        message: str,
+        session_id: str | None = None,
+        context=None,
+    ):
+        raise AIEngineInputError(
+            f"agent not registered: {agent_name}"
+        )
+
+    monkeypatch.setattr(
+        engine,
+        "run_agent",
+        fail_run_agent,
+    )
+
+    response = client.post(
+        "/agents/missing/run",
+        json={
+            "message": "hello",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "detail": "agent not registered: missing"
+    }
+
+
+def test_run_agent_maps_execution_error_to_502(
+    monkeypatch,
+):
+    def fail_run_agent(
+        agent_name: str,
+        message: str,
+        session_id: str | None = None,
+        context=None,
+    ):
+        raise AIEngineError(
+            "agent execution failed"
+        )
+
+    monkeypatch.setattr(
+        engine,
+        "run_agent",
+        fail_run_agent,
+    )
+
+    response = client.post(
+        "/agents/echo/run",
+        json={
+            "message": "hello",
+        },
+    )
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "agent execution failed"
+    }
+
+
+def test_run_agent_rejects_empty_message():
+    response = client.post(
+        "/agents/echo/run",
+        json={
+            "message": "",
+        },
+    )
+
+    assert response.status_code == 422
