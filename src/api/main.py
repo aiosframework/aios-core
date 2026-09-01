@@ -37,6 +37,7 @@ def chat(request: ChatRequest):
         return engine.chat(
             request.message,
             profile=request.profile,
+            session_id=request.session_id,
         )
     except AIEngineInputError as exc:
         raise HTTPException(

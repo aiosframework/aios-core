@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import psycopg
 import redis
 from qdrant_client import QdrantClient
@@ -5,6 +7,8 @@ from qdrant_client import QdrantClient
 from src.core.settings import settings
 from src.llm.gateway import LLMGatewayError, llm_gateway
 from src.llm.router import ModelRoutingError, model_router
+from src.memory.base import MemoryMessage
+from src.memory.runtime import memory_store
 
 
 class AIEngineError(RuntimeError):
@@ -77,19 +81,72 @@ class AIEngine:
         self,
         message: str,
         profile: str = "free",
+        session_id: str | None = None,
     ) -> dict[str, str]:
+        selected_session_id = (
+            str(uuid4())
+            if session_id is None
+            else session_id.strip()
+        )
+
+        if not selected_session_id:
+            raise AIEngineInputError(
+                "session_id must not be empty."
+            )
+
         try:
             model = model_router.select(profile)
         except ModelRoutingError as exc:
             raise AIEngineInputError(str(exc)) from exc
 
+        history = memory_store.get_messages(
+            selected_session_id,
+            limit=settings.MEMORY_MAX_MESSAGES,
+        )
+
+        messages = [
+            {
+                "role": item.role,
+                "content": item.content,
+            }
+            for item in history
+        ]
+
+        messages.append(
+            {
+                "role": "user",
+                "content": message,
+            }
+        )
+
         try:
-            return llm_gateway.chat(
-                message,
+            result = llm_gateway.chat(
+                messages,
                 model=model,
             )
         except LLMGatewayError as exc:
             raise AIEngineError(str(exc)) from exc
+
+        memory_store.append_message(
+            selected_session_id,
+            MemoryMessage(
+                role="user",
+                content=message,
+            ),
+        )
+
+        memory_store.append_message(
+            selected_session_id,
+            MemoryMessage(
+                role="assistant",
+                content=result["response"],
+            ),
+        )
+
+        return {
+            "session_id": selected_session_id,
+            **result,
+        }
 
 
 engine = AIEngine()

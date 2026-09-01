@@ -37,14 +37,18 @@ def test_health(monkeypatch):
 
 
 def test_chat(monkeypatch):
-    monkeypatch.setattr(
-        engine,
-        "chat",
-        lambda message, profile="free": {
+    def fake_chat(
+        message: str,
+        profile: str = "free",
+        session_id: str | None = None,
+    ):
+        return {
+            "session_id": session_id or "generated-session",
             "model": "aios-free",
             "response": f"received: {message}",
-        },
-    )
+        }
+
+    monkeypatch.setattr(engine, "chat", fake_chat)
 
     response = client.post(
         "/chat",
@@ -53,6 +57,7 @@ def test_chat(monkeypatch):
 
     assert response.status_code == 200
     assert response.json() == {
+        "session_id": "generated-session",
         "model": "aios-free",
         "response": "received: hello",
     }
@@ -68,7 +73,11 @@ def test_chat_rejects_empty_message():
 
 
 def test_chat_maps_engine_error_to_502(monkeypatch):
-    def fail_chat(_: str, profile: str = "free"):
+    def fail_chat(
+        _: str,
+        profile: str = "free",
+        session_id: str | None = None,
+    ):
         raise AIEngineError("test upstream failure")
 
     monkeypatch.setattr(engine, "chat", fail_chat)
@@ -83,8 +92,13 @@ def test_chat_maps_engine_error_to_502(monkeypatch):
 
 
 def test_chat_accepts_profile(monkeypatch):
-    def fake_chat(message: str, profile: str = "free"):
+    def fake_chat(
+        message: str,
+        profile: str = "free",
+        session_id: str | None = None,
+    ):
         return {
+            "session_id": session_id or "generated-session",
             "model": f"model-for-{profile}",
             "response": message,
         }
@@ -103,8 +117,38 @@ def test_chat_accepts_profile(monkeypatch):
     assert response.json()["model"] == "model-for-default"
 
 
+def test_chat_accepts_session_id(monkeypatch):
+    def fake_chat(
+        message: str,
+        profile: str = "free",
+        session_id: str | None = None,
+    ):
+        return {
+            "session_id": session_id or "generated-session",
+            "model": "aios-free",
+            "response": message,
+        }
+
+    monkeypatch.setattr(engine, "chat", fake_chat)
+
+    response = client.post(
+        "/chat",
+        json={
+            "message": "hello",
+            "session_id": "session-123",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["session_id"] == "session-123"
+
+
 def test_chat_rejects_unknown_profile(monkeypatch):
-    def fail_routing(message: str, profile: str = "free"):
+    def fail_routing(
+        message: str,
+        profile: str = "free",
+        session_id: str | None = None,
+    ):
         raise AIEngineInputError(
             f"Unknown model profile: {profile}"
         )

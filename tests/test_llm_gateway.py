@@ -51,7 +51,7 @@ def test_chat_success(monkeypatch, gateway):
         ),
     )
 
-    result = gateway.chat("hello")
+    result = gateway.chat([{"role": "user", "content": "hello"}])
 
     assert result == {
         "model": "aios-free",
@@ -77,7 +77,7 @@ def test_chat_upstream_error(monkeypatch, gateway):
         LLMGatewayError,
         match="LiteLLM returned HTTP 401",
     ):
-        gateway.chat("hello")
+        gateway.chat([{"role": "user", "content": "hello"}])
 
 
 def test_chat_unreachable(monkeypatch, gateway):
@@ -98,7 +98,7 @@ def test_chat_unreachable(monkeypatch, gateway):
         LLMGatewayError,
         match="LiteLLM gateway is unreachable",
     ):
-        gateway.chat("hello")
+        gateway.chat([{"role": "user", "content": "hello"}])
 
 
 def test_chat_model_override(monkeypatch, gateway):
@@ -122,7 +122,7 @@ def test_chat_model_override(monkeypatch, gateway):
     monkeypatch.setattr(httpx, "post", fake_post)
 
     result = gateway.chat(
-        "hello",
+        [{"role": "user", "content": "hello"}],
         model="aios-default",
     )
 

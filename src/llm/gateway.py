@@ -34,7 +34,11 @@ class LiteLLMGateway:
         except httpx.HTTPError:
             return False
 
-    def chat(self, message: str, model: str | None = None) -> dict[str, str]:
+    def chat(
+        self,
+        messages: list[dict[str, str]],
+        model: str | None = None,
+    ) -> dict[str, str]:
         selected_model = model or self.model
 
         try:
@@ -46,12 +50,7 @@ class LiteLLMGateway:
                 },
                 json={
                     "model": selected_model,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": message,
-                        }
-                    ],
+                    "messages": messages,
                     "max_tokens": 300,
                 },
                 timeout=60,

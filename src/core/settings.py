@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     REDIS_HOST: str = "localhost"
     REDIS_PORT: int = 6379
 
+    MEMORY_TTL_SECONDS: int = 3600
+    MEMORY_MAX_MESSAGES: int = 20
+
     QDRANT_HOST: str = "localhost"
     QDRANT_PORT: int = 6333
 
