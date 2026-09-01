@@ -10,6 +10,7 @@ class HealthResponse(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=20000)
+    profile: str = Field(default="free", min_length=1, max_length=50)
 
 
 class ChatResponse(BaseModel):

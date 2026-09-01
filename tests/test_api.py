@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
 from src.api.main import app
-from src.core.engine import AIEngineError, engine
+from src.core.engine import AIEngineError, AIEngineInputError, engine
 
 client = TestClient(app)
 
@@ -40,7 +40,7 @@ def test_chat(monkeypatch):
     monkeypatch.setattr(
         engine,
         "chat",
-        lambda message: {
+        lambda message, profile="free": {
             "model": "aios-free",
             "response": f"received: {message}",
         },
@@ -68,7 +68,7 @@ def test_chat_rejects_empty_message():
 
 
 def test_chat_maps_engine_error_to_502(monkeypatch):
-    def fail_chat(_: str):
+    def fail_chat(_: str, profile: str = "free"):
         raise AIEngineError("test upstream failure")
 
     monkeypatch.setattr(engine, "chat", fail_chat)
@@ -80,3 +80,44 @@ def test_chat_maps_engine_error_to_502(monkeypatch):
 
     assert response.status_code == 502
     assert response.json()["detail"] == "test upstream failure"
+
+
+def test_chat_accepts_profile(monkeypatch):
+    def fake_chat(message: str, profile: str = "free"):
+        return {
+            "model": f"model-for-{profile}",
+            "response": message,
+        }
+
+    monkeypatch.setattr(engine, "chat", fake_chat)
+
+    response = client.post(
+        "/chat",
+        json={
+            "message": "hello",
+            "profile": "default",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["model"] == "model-for-default"
+
+
+def test_chat_rejects_unknown_profile(monkeypatch):
+    def fail_routing(message: str, profile: str = "free"):
+        raise AIEngineInputError(
+            f"Unknown model profile: {profile}"
+        )
+
+    monkeypatch.setattr(engine, "chat", fail_routing)
+
+    response = client.post(
+        "/chat",
+        json={
+            "message": "hello",
+            "profile": "unknown",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "Unknown model profile" in response.json()["detail"]

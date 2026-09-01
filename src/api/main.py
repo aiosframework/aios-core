@@ -1,6 +1,6 @@
 from fastapi import FastAPI, HTTPException
 
-from src.core.engine import AIEngineError, engine
+from src.core.engine import AIEngineError, AIEngineInputError, engine
 from src.core.models import ChatRequest, ChatResponse, HealthResponse
 from src.core.settings import settings
 
@@ -28,7 +28,15 @@ def health():
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     try:
-        return engine.chat(request.message)
+        return engine.chat(
+            request.message,
+            profile=request.profile,
+        )
+    except AIEngineInputError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
     except AIEngineError as exc:
         raise HTTPException(
             status_code=502,

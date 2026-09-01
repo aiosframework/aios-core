@@ -34,7 +34,9 @@ class LiteLLMGateway:
         except httpx.HTTPError:
             return False
 
-    def chat(self, message: str) -> dict[str, str]:
+    def chat(self, message: str, model: str | None = None) -> dict[str, str]:
+        selected_model = model or self.model
+
         try:
             response = httpx.post(
                 f"{self.base_url}/v1/chat/completions",
@@ -43,7 +45,7 @@ class LiteLLMGateway:
                     "Content-Type": "application/json",
                 },
                 json={
-                    "model": self.model,
+                    "model": selected_model,
                     "messages": [
                         {
                             "role": "user",
@@ -87,7 +89,7 @@ class LiteLLMGateway:
             )
 
         return {
-            "model": self.model,
+            "model": selected_model,
             "response": content,
         }
 

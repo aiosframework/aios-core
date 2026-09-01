@@ -4,9 +4,14 @@ from qdrant_client import QdrantClient
 
 from src.core.settings import settings
 from src.llm.gateway import LLMGatewayError, llm_gateway
+from src.llm.router import ModelRoutingError, model_router
 
 
 class AIEngineError(RuntimeError):
+    pass
+
+
+class AIEngineInputError(ValueError):
     pass
 
 
@@ -68,9 +73,21 @@ class AIEngine:
             "llm": "gateway_ready" if llm_gateway.is_ready() else "unavailable",
         }
 
-    def chat(self, message: str) -> dict[str, str]:
+    def chat(
+        self,
+        message: str,
+        profile: str = "free",
+    ) -> dict[str, str]:
         try:
-            return llm_gateway.chat(message)
+            model = model_router.select(profile)
+        except ModelRoutingError as exc:
+            raise AIEngineInputError(str(exc)) from exc
+
+        try:
+            return llm_gateway.chat(
+                message,
+                model=model,
+            )
         except LLMGatewayError as exc:
             raise AIEngineError(str(exc)) from exc
 

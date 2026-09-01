@@ -99,3 +99,32 @@ def test_chat_unreachable(monkeypatch, gateway):
         match="LiteLLM gateway is unreachable",
     ):
         gateway.chat("hello")
+
+
+def test_chat_model_override(monkeypatch, gateway):
+    captured = {}
+
+    def fake_post(*args, **kwargs):
+        captured["json"] = kwargs["json"]
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": "routed response",
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+
+    result = gateway.chat(
+        "hello",
+        model="aios-default",
+    )
+
+    assert captured["json"]["model"] == "aios-default"
+    assert result["model"] == "aios-default"
