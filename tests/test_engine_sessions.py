@@ -47,30 +47,37 @@ class FakeGateway:
         }
 
 
-class FakeSessionRepository:
+class FakeConversationRepository:
     def __init__(self, fail=False):
         self.fail = fail
-        self.recorded = []
-        self.deleted = []
+        self.persisted = []
 
-    def record_turn(
+    def persist_turn(
         self,
         session_id: str,
         profile: str,
-        message_increment: int = 2,
+        user_content: str,
+        assistant_content: str,
     ):
         if self.fail:
             raise SessionRepositoryError(
-                "PostgreSQL session repository operation failed."
+                "PostgreSQL conversation repository operation failed."
             )
 
-        self.recorded.append(
+        self.persisted.append(
             (
                 session_id,
                 profile,
-                message_increment,
+                user_content,
+                assistant_content,
             )
         )
+
+
+class FakeSessionRepository:
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.deleted = []
 
     def delete(self, session_id: str):
         if self.fail:
@@ -86,6 +93,7 @@ def configure_engine(
     monkeypatch,
     repository,
     memory=None,
+    conversation_repository=None,
 ):
     selected_memory = memory or FakeMemoryStore()
 
@@ -110,17 +118,30 @@ def configure_engine(
         repository,
     )
 
+    selected_conversation_repository = (
+        conversation_repository
+        or FakeConversationRepository()
+    )
+
+    monkeypatch.setattr(
+        engine_module,
+        "conversation_repository",
+        selected_conversation_repository,
+    )
+
     return selected_memory
 
 
-def test_chat_records_session_metadata(
+def test_chat_persists_conversation_turn(
     monkeypatch,
 ):
-    repository = FakeSessionRepository()
+    session_repository = FakeSessionRepository()
+    conversation_repository = FakeConversationRepository()
 
     configure_engine(
         monkeypatch,
-        repository,
+        session_repository,
+        conversation_repository=conversation_repository,
     )
 
     result = AIEngine().chat(
@@ -130,37 +151,39 @@ def test_chat_records_session_metadata(
     )
 
     assert result["session_id"] == "session-1"
-    assert repository.recorded == [
+
+    assert conversation_repository.persisted == [
         (
             "session-1",
             "free",
-            2,
+            "hello",
+            "assistant response",
         )
     ]
 
-
-def test_chat_wraps_session_repository_failure(
+def test_chat_wraps_conversation_repository_failure(
     monkeypatch,
 ):
-    repository = FakeSessionRepository(
+    session_repository = FakeSessionRepository()
+    conversation_repository = FakeConversationRepository(
         fail=True
     )
 
     configure_engine(
         monkeypatch,
-        repository,
+        session_repository,
+        conversation_repository=conversation_repository,
     )
 
     with pytest.raises(
         AIEngineDependencyError,
-        match="PostgreSQL session repository operation failed",
+        match="PostgreSQL conversation repository operation failed",
     ):
         AIEngine().chat(
             "hello",
             profile="free",
             session_id="session-1",
         )
-
 
 def test_clear_session_deletes_metadata(
     monkeypatch,

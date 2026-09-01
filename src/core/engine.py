@@ -10,7 +10,10 @@ from src.llm.router import ModelRoutingError, model_router
 from src.memory.base import MemoryMessage, MemoryStoreError
 from src.memory.runtime import memory_store
 from src.sessions.base import SessionRepositoryError
-from src.sessions.runtime import session_repository
+from src.sessions.runtime import (
+    conversation_repository,
+    session_repository,
+)
 
 
 class AIEngineError(RuntimeError):
@@ -156,10 +159,11 @@ class AIEngine:
             raise AIEngineDependencyError(str(exc)) from exc
 
         try:
-            session_repository.record_turn(
-                selected_session_id,
-                profile,
-                message_increment=2,
+            conversation_repository.persist_turn(
+                session_id=selected_session_id,
+                profile=profile,
+                user_content=message,
+                assistant_content=result["response"],
             )
         except SessionRepositoryError as exc:
             raise AIEngineDependencyError(str(exc)) from exc
