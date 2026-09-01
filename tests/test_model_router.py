@@ -73,3 +73,17 @@ def test_rejects_empty_routes():
         match="configuration is empty",
     ):
         ModelRouter({})
+
+
+def test_profiles():
+    router = ModelRouter(
+        {
+            "free": "aios-free",
+            "default": "aios-default",
+        }
+    )
+
+    assert router.profiles() == {
+        "free": "aios-free",
+        "default": "aios-default",
+    }

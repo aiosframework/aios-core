@@ -121,3 +121,15 @@ def test_chat_rejects_unknown_profile(monkeypatch):
 
     assert response.status_code == 400
     assert "Unknown model profile" in response.json()["detail"]
+
+
+def test_routing_profiles():
+    response = client.get("/routing/profiles")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "profiles": {
+            "free": "aios-free",
+            "default": "aios-default",
+        }
+    }

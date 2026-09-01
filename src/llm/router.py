@@ -56,6 +56,9 @@ class ModelRouter:
                 f"Unknown model profile: {profile}"
             ) from exc
 
+    def profiles(self) -> dict[str, str]:
+        return dict(self._routes)
+
 
 ROUTING_CONFIG_PATH = (
     Path(__file__).resolve().parents[2]

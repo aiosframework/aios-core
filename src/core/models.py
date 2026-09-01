@@ -16,3 +16,7 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     model: str
     response: str
+
+
+class RoutingProfilesResponse(BaseModel):
+    profiles: dict[str, str]

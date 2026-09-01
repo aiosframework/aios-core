@@ -1,8 +1,14 @@
 from fastapi import FastAPI, HTTPException
 
 from src.core.engine import AIEngineError, AIEngineInputError, engine
-from src.core.models import ChatRequest, ChatResponse, HealthResponse
+from src.core.models import (
+    ChatRequest,
+    ChatResponse,
+    HealthResponse,
+    RoutingProfilesResponse,
+)
 from src.core.settings import settings
+from src.llm.router import model_router
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -42,3 +48,13 @@ def chat(request: ChatRequest):
             status_code=502,
             detail=str(exc),
         ) from exc
+
+
+@app.get(
+    "/routing/profiles",
+    response_model=RoutingProfilesResponse,
+)
+def routing_profiles():
+    return {
+        "profiles": model_router.profiles(),
+    }
