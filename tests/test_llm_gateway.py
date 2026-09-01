@@ -128,3 +128,28 @@ def test_chat_model_override(monkeypatch, gateway):
 
     assert captured["json"]["model"] == "aios-default"
     assert result["model"] == "aios-default"
+
+
+def test_chat_strips_response_whitespace(monkeypatch, gateway):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": "\n\n  normalized response  \n",
+                        }
+                    }
+                ]
+            },
+        ),
+    )
+
+    result = gateway.chat(
+        [{"role": "user", "content": "hello"}]
+    )
+
+    assert result["response"] == "normalized response"

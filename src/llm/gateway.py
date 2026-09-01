@@ -82,7 +82,14 @@ class LiteLLMGateway:
                 "LiteLLM returned an unexpected response."
             ) from exc
 
-        if not isinstance(content, str) or not content:
+        if not isinstance(content, str):
+            raise LLMGatewayError(
+                "LiteLLM returned an empty response."
+            )
+
+        content = content.strip()
+
+        if not content:
             raise LLMGatewayError(
                 "LiteLLM returned an empty response."
             )
