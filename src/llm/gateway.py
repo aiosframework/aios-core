@@ -52,6 +52,10 @@ class LiteLLMGateway:
                     "model": selected_model,
                     "messages": messages,
                     "max_tokens": 300,
+                    "reasoning": {
+                        "enabled": False,
+                        "exclude": True,
+                    },
                 },
                 timeout=60,
             )

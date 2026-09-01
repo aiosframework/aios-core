@@ -6,7 +6,7 @@ model_list:
 
   - model_name: aios-free
     litellm_params:
-      model: openrouter/openrouter/free
+      model: openrouter/dots-studio/dots-3-note-preview:free
       api_key: os.environ/OPENROUTER_API_KEY
 
 general_settings:

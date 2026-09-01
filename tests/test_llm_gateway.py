@@ -153,3 +153,48 @@ def test_chat_strips_response_whitespace(monkeypatch, gateway):
     )
 
     assert result["response"] == "normalized response"
+
+
+def test_chat_disables_reasoning_output(
+    monkeypatch,
+    gateway,
+):
+    captured_payload = {}
+
+    def fake_post(*args, **kwargs):
+        captured_payload.update(kwargs["json"])
+
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": "clean response",
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        fake_post,
+    )
+
+    result = gateway.chat(
+        [
+            {
+                "role": "user",
+                "content": "hello",
+            }
+        ]
+    )
+
+    assert result["response"] == "clean response"
+
+    assert captured_payload["reasoning"] == {
+        "enabled": False,
+        "exclude": True,
+    }
