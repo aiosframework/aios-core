@@ -7,9 +7,11 @@ from qdrant_client import QdrantClient
 from src.core.settings import settings
 from src.llm.gateway import LLMGatewayError, llm_gateway
 from src.llm.router import ModelRoutingError, model_router
-from src.memory.base import MemoryMessage, MemoryStoreError
 from src.memory.runtime import memory_store
-from src.sessions.base import SessionRepositoryError
+from src.sessions.conversation_service import (
+    ConversationService,
+    ConversationServiceError,
+)
 from src.sessions.runtime import (
     conversation_repository,
     session_repository,
@@ -26,6 +28,15 @@ class AIEngineInputError(ValueError):
 
 class AIEngineDependencyError(RuntimeError):
     pass
+
+
+def _build_conversation_service() -> ConversationService:
+    return ConversationService(
+        memory_store=memory_store,
+        conversation_repository=conversation_repository,
+        session_repository=session_repository,
+        max_messages=settings.MEMORY_MAX_MESSAGES,
+    )
 
 
 class AIEngine:
@@ -83,49 +94,12 @@ class AIEngine:
             "engine": "online",
             "agents": 0,
             "memory": "ready" if memory_ready else "unavailable",
-            "llm": "gateway_ready" if llm_gateway.is_ready() else "unavailable",
+            "llm": (
+                "gateway_ready"
+                if llm_gateway.is_ready()
+                else "unavailable"
+            ),
         }
-
-    def _load_history(
-        self,
-        session_id: str,
-    ) -> list[MemoryMessage]:
-        try:
-            history = memory_store.get_messages(
-                session_id,
-                limit=settings.MEMORY_MAX_MESSAGES,
-            )
-        except MemoryStoreError:
-            history = []
-
-        try:
-            persistent_messages = (
-                conversation_repository.get_messages(
-                    session_id,
-                    limit=settings.MEMORY_MAX_MESSAGES,
-                )
-            )
-        except SessionRepositoryError as exc:
-            raise AIEngineDependencyError(str(exc)) from exc
-
-        persistent_history = [
-            MemoryMessage(
-                role=message.role,
-                content=message.content,
-            )
-            for message in persistent_messages
-        ]
-
-        if history != persistent_history:
-            try:
-                memory_store.replace_messages(
-                    session_id,
-                    persistent_history,
-                )
-            except MemoryStoreError:
-                pass
-
-        return persistent_history
 
     def chat(
         self,
@@ -147,11 +121,22 @@ class AIEngine:
         try:
             model = model_router.select(profile)
         except ModelRoutingError as exc:
-            raise AIEngineInputError(str(exc)) from exc
+            raise AIEngineInputError(
+                str(exc)
+            ) from exc
 
-        history = self._load_history(
-            selected_session_id
+        conversation_service = (
+            _build_conversation_service()
         )
+
+        try:
+            history = conversation_service.load_history(
+                selected_session_id
+            )
+        except ConversationServiceError as exc:
+            raise AIEngineDependencyError(
+                str(exc)
+            ) from exc
 
         messages = [
             {
@@ -174,47 +159,27 @@ class AIEngine:
                 model=model,
             )
         except LLMGatewayError as exc:
-            raise AIEngineError(str(exc)) from exc
+            raise AIEngineError(
+                str(exc)
+            ) from exc
 
         try:
-            conversation_repository.persist_turn(
+            conversation_service.persist_turn(
                 session_id=selected_session_id,
                 profile=profile,
                 user_content=message,
                 assistant_content=result["response"],
+                history=history,
             )
-        except SessionRepositoryError as exc:
-            raise AIEngineDependencyError(str(exc)) from exc
-
-        updated_history = [
-            *history,
-            MemoryMessage(
-                role="user",
-                content=message,
-            ),
-            MemoryMessage(
-                role="assistant",
-                content=result["response"],
-            ),
-        ]
-
-        updated_history = updated_history[
-            -settings.MEMORY_MAX_MESSAGES:
-        ]
-
-        try:
-            memory_store.replace_messages(
-                selected_session_id,
-                updated_history,
-            )
-        except MemoryStoreError:
-            pass
+        except ConversationServiceError as exc:
+            raise AIEngineDependencyError(
+                str(exc)
+            ) from exc
 
         return {
             "session_id": selected_session_id,
             **result,
         }
-
 
     def get_session_messages(
         self,
@@ -227,9 +192,17 @@ class AIEngine:
                 "session_id must not be empty."
             )
 
-        messages = self._load_history(
-            normalized_session_id
-        )
+        try:
+            messages = (
+                _build_conversation_service()
+                .get_messages(
+                    normalized_session_id
+                )
+            )
+        except ConversationServiceError as exc:
+            raise AIEngineDependencyError(
+                str(exc)
+            ) from exc
 
         return [
             {
@@ -251,18 +224,13 @@ class AIEngine:
             )
 
         try:
-            session_repository.delete(
+            _build_conversation_service().clear_session(
                 normalized_session_id
             )
-        except SessionRepositoryError as exc:
-            raise AIEngineDependencyError(str(exc)) from exc
-
-        try:
-            memory_store.clear(
-                normalized_session_id
-            )
-        except MemoryStoreError:
-            pass
+        except ConversationServiceError as exc:
+            raise AIEngineDependencyError(
+                str(exc)
+            ) from exc
 
 
 engine = AIEngine()
