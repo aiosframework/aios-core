@@ -1,9 +1,17 @@
+from collections.abc import Mapping
 from uuid import uuid4
 
 import psycopg
 import redis
 from qdrant_client import QdrantClient
 
+from src.agents.base import AgentRequest
+from src.agents.runtime import agent_registry
+from src.agents.service import (
+    AgentExecutionError,
+    AgentNotFoundError,
+    AgentService,
+)
 from src.core.settings import settings
 from src.llm.gateway import LLMGatewayError, llm_gateway
 from src.llm.router import ModelRoutingError, model_router
@@ -28,6 +36,12 @@ class AIEngineInputError(ValueError):
 
 class AIEngineDependencyError(RuntimeError):
     pass
+
+
+def _build_agent_service() -> AgentService:
+    return AgentService(
+        registry=agent_registry
+    )
 
 
 def _build_conversation_service() -> ConversationService:
@@ -92,7 +106,7 @@ class AIEngine:
 
         return {
             "engine": "online",
-            "agents": 0,
+            "agents": agent_registry.count,
             "memory": "ready" if memory_ready else "unavailable",
             "llm": (
                 "gateway_ready"
@@ -180,6 +194,50 @@ class AIEngine:
             "session_id": selected_session_id,
             **result,
         }
+
+    def run_agent(
+        self,
+        agent_name: str,
+        message: str,
+        session_id: str | None = None,
+        context: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        normalized_agent_name = agent_name.strip()
+
+        if not normalized_agent_name:
+            raise AIEngineInputError(
+                "agent_name must not be empty."
+            )
+
+        request = AgentRequest(
+            message=message,
+            session_id=session_id,
+            context=(
+                {}
+                if context is None
+                else context
+            ),
+        )
+
+        try:
+            result = _build_agent_service().run(
+                normalized_agent_name,
+                request,
+            )
+        except AgentNotFoundError as exc:
+            raise AIEngineInputError(
+                str(exc)
+            ) from exc
+        except AgentExecutionError as exc:
+            raise AIEngineError(
+                str(exc)
+            ) from exc
+
+        return {
+            "response": result.response,
+            "metadata": dict(result.metadata),
+        }
+
 
     def get_session_messages(
         self,
