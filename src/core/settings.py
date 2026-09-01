@@ -1,0 +1,29 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+
+    APP_NAME: str = "AIOS"
+    APP_VERSION: str = "0.1.0"
+
+    POSTGRES_HOST: str = "localhost"
+    POSTGRES_PORT: int = 5432
+    POSTGRES_DB: str = "aios"
+    POSTGRES_USER: str = "aios"
+    POSTGRES_PASSWORD: str = "change_this_password"
+
+    REDIS_HOST: str = "localhost"
+    REDIS_PORT: int = 6379
+
+    QDRANT_HOST: str = "localhost"
+    QDRANT_PORT: int = 6333
+
+    LITELLM_URL: str = "http://localhost:4000"
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        case_sensitive=False
+    )
+
+
+settings = Settings()
