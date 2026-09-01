@@ -183,3 +183,56 @@ def test_routing_profiles():
             },
         }
     }
+
+
+def test_get_session_messages(monkeypatch):
+    monkeypatch.setattr(
+        engine,
+        "get_session_messages",
+        lambda session_id: [
+            {
+                "role": "user",
+                "content": f"hello from {session_id}",
+            }
+        ],
+    )
+
+    response = client.get(
+        "/sessions/session-123/messages"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "session_id": "session-123",
+        "messages": [
+            {
+                "role": "user",
+                "content": "hello from session-123",
+            }
+        ],
+    }
+
+
+def test_clear_session(monkeypatch):
+    cleared = []
+
+    def fake_clear(session_id: str):
+        cleared.append(session_id)
+
+    monkeypatch.setattr(
+        engine,
+        "clear_session",
+        fake_clear,
+    )
+
+    response = client.delete(
+        "/sessions/session-123"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "session_id": "session-123",
+        "status": "cleared",
+    }
+
+    assert cleared == ["session-123"]

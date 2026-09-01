@@ -21,6 +21,9 @@ class FakeMemoryStore:
     ):
         self.messages.setdefault(session_id, []).append(message)
 
+    def clear(self, session_id: str):
+        self.messages.pop(session_id, None)
+
 
 class FakeRouter:
     def select(self, profile: str):
@@ -126,3 +129,34 @@ def test_chat_generates_session_id(monkeypatch):
     result = AIEngine().chat("hello")
 
     assert result["session_id"]
+
+
+def test_get_session_messages(monkeypatch):
+    memory = FakeMemoryStore()
+    memory.messages["session-1"] = [
+        MemoryMessage(role="user", content="hello"),
+        MemoryMessage(role="assistant", content="hi"),
+    ]
+
+    monkeypatch.setattr(engine_module, "memory_store", memory)
+
+    result = AIEngine().get_session_messages("session-1")
+
+    assert result == [
+        {"role": "user", "content": "hello"},
+        {"role": "assistant", "content": "hi"},
+    ]
+
+
+def test_clear_session(monkeypatch):
+    memory = FakeMemoryStore()
+    memory.messages["session-1"] = [
+        MemoryMessage(role="user", content="hello"),
+    ]
+
+    monkeypatch.setattr(engine_module, "memory_store", memory)
+
+    engine = AIEngine()
+    engine.clear_session("session-1")
+
+    assert engine.get_session_messages("session-1") == []

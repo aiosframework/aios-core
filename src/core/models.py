@@ -31,3 +31,18 @@ class RoutingProfile(BaseModel):
 
 class RoutingProfilesResponse(BaseModel):
     profiles: dict[str, RoutingProfile]
+
+
+class SessionMessage(BaseModel):
+    role: str
+    content: str
+
+
+class SessionMessagesResponse(BaseModel):
+    session_id: str
+    messages: list[SessionMessage]
+
+
+class SessionClearResponse(BaseModel):
+    session_id: str
+    status: str

@@ -6,6 +6,8 @@ from src.core.models import (
     ChatResponse,
     HealthResponse,
     RoutingProfilesResponse,
+    SessionClearResponse,
+    SessionMessagesResponse,
 )
 from src.core.settings import settings
 from src.llm.router import model_router
@@ -59,3 +61,38 @@ def routing_profiles():
     return {
         "profiles": model_router.profile_details(),
     }
+
+
+@app.get(
+    "/sessions/{session_id}/messages",
+    response_model=SessionMessagesResponse,
+)
+def session_messages(session_id: str):
+    try:
+        return {
+            "session_id": session_id,
+            "messages": engine.get_session_messages(session_id),
+        }
+    except AIEngineInputError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+
+@app.delete(
+    "/sessions/{session_id}",
+    response_model=SessionClearResponse,
+)
+def clear_session(session_id: str):
+    try:
+        engine.clear_session(session_id)
+        return {
+            "session_id": session_id,
+            "status": "cleared",
+        }
+    except AIEngineInputError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc

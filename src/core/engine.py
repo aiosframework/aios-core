@@ -149,4 +149,42 @@ class AIEngine:
         }
 
 
+    def get_session_messages(
+        self,
+        session_id: str,
+    ) -> list[dict[str, str]]:
+        normalized_session_id = session_id.strip()
+
+        if not normalized_session_id:
+            raise AIEngineInputError(
+                "session_id must not be empty."
+            )
+
+        messages = memory_store.get_messages(
+            normalized_session_id,
+            limit=settings.MEMORY_MAX_MESSAGES,
+        )
+
+        return [
+            {
+                "role": message.role,
+                "content": message.content,
+            }
+            for message in messages
+        ]
+
+    def clear_session(
+        self,
+        session_id: str,
+    ) -> None:
+        normalized_session_id = session_id.strip()
+
+        if not normalized_session_id:
+            raise AIEngineInputError(
+                "session_id must not be empty."
+            )
+
+        memory_store.clear(normalized_session_id)
+
+
 engine = AIEngine()
