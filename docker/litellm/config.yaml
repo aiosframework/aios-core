@@ -1,7 +1,7 @@
 model_list: []
 
 general_settings:
-  master_key: "aios-master-key"
+  master_key: os.environ/LITELLM_MASTER_KEY
 
 litellm_settings:
   telemetry: false

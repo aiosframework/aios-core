@@ -4,3 +4,7 @@ __pycache__/
 .env
 .vscode/
 .idea/
+
+# Local infrastructure secrets
+docker/env/*.env
+!docker/env/*.env.example
