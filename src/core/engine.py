@@ -6,7 +6,16 @@ from qdrant_client import QdrantClient
 from src.core.settings import settings
 
 
+class AIEngineError(RuntimeError):
+    pass
+
+
 class AIEngine:
+
+    def _litellm_headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {settings.LITELLM_MASTER_KEY}",
+        }
 
     def _postgres_ready(self) -> bool:
         try:
@@ -47,10 +56,11 @@ class AIEngine:
         except Exception:
             return False
 
-    def _litellm_reachable(self) -> bool:
+    def _litellm_ready(self) -> bool:
         try:
             response = httpx.get(
-                settings.LITELLM_URL,
+                f"{settings.LITELLM_URL.rstrip('/')}/v1/models",
+                headers=self._litellm_headers(),
                 timeout=2,
             )
             return response.status_code == 200
@@ -64,13 +74,68 @@ class AIEngine:
             self._qdrant_ready(),
         ])
 
-        litellm_reachable = self._litellm_reachable()
-
         return {
             "engine": "online",
             "agents": 0,
             "memory": "ready" if memory_ready else "unavailable",
-            "llm": "gateway_reachable" if litellm_reachable else "unavailable",
+            "llm": "gateway_ready" if self._litellm_ready() else "unavailable",
+        }
+
+    def chat(self, message: str) -> dict[str, str]:
+        model = settings.LITELLM_MODEL
+
+        try:
+            response = httpx.post(
+                f"{settings.LITELLM_URL.rstrip('/')}/v1/chat/completions",
+                headers={
+                    **self._litellm_headers(),
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": model,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": message,
+                        }
+                    ],
+                    "max_tokens": 300,
+                },
+                timeout=60,
+            )
+        except httpx.RequestError as exc:
+            raise AIEngineError("LiteLLM gateway is unreachable.") from exc
+
+        if response.status_code != 200:
+            try:
+                payload = response.json()
+                detail = payload.get("error", {}).get(
+                    "message",
+                    "Upstream model request failed.",
+                )
+            except ValueError:
+                detail = "Upstream model request failed."
+
+            raise AIEngineError(
+                f"LiteLLM returned HTTP {response.status_code}: {detail}"
+            )
+
+        try:
+            payload = response.json()
+            content = payload["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise AIEngineError(
+                "LiteLLM returned an unexpected response."
+            ) from exc
+
+        if not isinstance(content, str):
+            raise AIEngineError(
+                "LiteLLM returned an empty response."
+            )
+
+        return {
+            "model": model,
+            "response": content,
         }
 
 

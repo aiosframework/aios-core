@@ -19,10 +19,13 @@ class Settings(BaseSettings):
     QDRANT_PORT: int = 6333
 
     LITELLM_URL: str = "http://localhost:4000"
+    LITELLM_MASTER_KEY: str
+    LITELLM_MODEL: str = "aios-free"
 
     model_config = SettingsConfigDict(
         env_file=".env",
-        case_sensitive=False
+        case_sensitive=False,
+        extra="ignore",
     )
 
 
