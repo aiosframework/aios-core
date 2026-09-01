@@ -1,3 +1,7 @@
-[routes]
-free = "aios-free"
-default = "aios-default"
+[routes.free]
+model = "aios-free"
+description = "Free development and smoke-test routing"
+
+[routes.default]
+model = "aios-default"
+description = "Default general-purpose routing"

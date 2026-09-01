@@ -18,5 +18,10 @@ class ChatResponse(BaseModel):
     response: str
 
 
+class RoutingProfile(BaseModel):
+    model: str
+    description: str
+
+
 class RoutingProfilesResponse(BaseModel):
-    profiles: dict[str, str]
+    profiles: dict[str, RoutingProfile]

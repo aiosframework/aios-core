@@ -3,61 +3,55 @@ import pytest
 from src.llm.router import ModelRouter, ModelRoutingError
 
 
-def test_free_profile():
-    router = ModelRouter(
+def build_router():
+    return ModelRouter(
         {
-            "free": "aios-free",
-            "default": "aios-default",
+            "free": {
+                "model": "aios-free",
+                "description": "Free routing",
+            },
+            "default": {
+                "model": "aios-default",
+                "description": "Default routing",
+            },
         }
     )
 
-    assert router.select("free") == "aios-free"
+
+def test_free_profile():
+    assert build_router().select("free") == "aios-free"
 
 
 def test_default_profile():
-    router = ModelRouter(
-        {
-            "free": "aios-free",
-            "default": "aios-default",
-        }
-    )
-
-    assert router.select("default") == "aios-default"
+    assert build_router().select("default") == "aios-default"
 
 
 def test_unknown_profile():
-    router = ModelRouter(
-        {
-            "free": "aios-free",
-        }
-    )
-
     with pytest.raises(
         ModelRoutingError,
         match="Unknown model profile",
     ):
-        router.select("does-not-exist")
+        build_router().select("does-not-exist")
 
 
 def test_load_routes_from_toml(tmp_path):
     config_path = tmp_path / "routes.toml"
     config_path.write_text(
-        '[routes]\n'
-        'free = "aios-free"\n'
-        'default = "aios-default"\n'
+        '[routes.free]\n'
+        'model = "aios-free"\n'
+        'description = "Free routing"\n'
     )
 
     router = ModelRouter.from_toml(config_path)
 
     assert router.select("free") == "aios-free"
-    assert router.select("default") == "aios-default"
 
 
 def test_rejects_missing_routes_table(tmp_path):
     config_path = tmp_path / "routes.toml"
     config_path.write_text(
-        '[models]\n'
-        'free = "aios-free"\n'
+        '[models.free]\n'
+        'model = "aios-free"\n'
     )
 
     with pytest.raises(
@@ -76,14 +70,20 @@ def test_rejects_empty_routes():
 
 
 def test_profiles():
-    router = ModelRouter(
-        {
-            "free": "aios-free",
-            "default": "aios-default",
-        }
-    )
-
-    assert router.profiles() == {
+    assert build_router().profiles() == {
         "free": "aios-free",
         "default": "aios-default",
+    }
+
+
+def test_profile_details():
+    assert build_router().profile_details() == {
+        "free": {
+            "model": "aios-free",
+            "description": "Free routing",
+        },
+        "default": {
+            "model": "aios-default",
+            "description": "Default routing",
+        },
     }

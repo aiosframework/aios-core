@@ -129,7 +129,13 @@ def test_routing_profiles():
     assert response.status_code == 200
     assert response.json() == {
         "profiles": {
-            "free": "aios-free",
-            "default": "aios-default",
+            "free": {
+                "model": "aios-free",
+                "description": "Free development and smoke-test routing",
+            },
+            "default": {
+                "model": "aios-default",
+                "description": "Default general-purpose routing",
+            },
         }
     }

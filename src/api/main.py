@@ -56,5 +56,5 @@ def chat(request: ChatRequest):
 )
 def routing_profiles():
     return {
-        "profiles": model_router.profiles(),
+        "profiles": model_router.profile_details(),
     }

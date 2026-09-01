@@ -1,5 +1,6 @@
 import tomllib
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -7,23 +8,47 @@ class ModelRoutingError(ValueError):
     pass
 
 
+@dataclass(frozen=True)
+class ModelRoute:
+    model: str
+    description: str
+
+
 class ModelRouter:
-    def __init__(self, routes: Mapping[str, str]):
+    def __init__(self, routes: Mapping[str, Mapping[str, str]]):
         if not routes:
             raise ModelRoutingError("Model routing configuration is empty.")
 
-        normalized_routes: dict[str, str] = {}
+        normalized_routes: dict[str, ModelRoute] = {}
 
-        for profile, model in routes.items():
+        for profile, route in routes.items():
             if not isinstance(profile, str) or not profile.strip():
-                raise ModelRoutingError("Model profile names must be non-empty strings.")
+                raise ModelRoutingError(
+                    "Model profile names must be non-empty strings."
+                )
+
+            if not isinstance(route, Mapping):
+                raise ModelRoutingError(
+                    f"Route '{profile}' must be a table."
+                )
+
+            model = route.get("model")
+            description = route.get("description", "")
 
             if not isinstance(model, str) or not model.strip():
                 raise ModelRoutingError(
                     f"Model name for profile '{profile}' must be a non-empty string."
                 )
 
-            normalized_routes[profile.strip()] = model.strip()
+            if not isinstance(description, str):
+                raise ModelRoutingError(
+                    f"Description for profile '{profile}' must be a string."
+                )
+
+            normalized_routes[profile.strip()] = ModelRoute(
+                model=model.strip(),
+                description=description.strip(),
+            )
 
         self._routes = normalized_routes
 
@@ -50,14 +75,26 @@ class ModelRouter:
 
     def select(self, profile: str = "free") -> str:
         try:
-            return self._routes[profile]
+            return self._routes[profile].model
         except KeyError as exc:
             raise ModelRoutingError(
                 f"Unknown model profile: {profile}"
             ) from exc
 
     def profiles(self) -> dict[str, str]:
-        return dict(self._routes)
+        return {
+            profile: route.model
+            for profile, route in self._routes.items()
+        }
+
+    def profile_details(self) -> dict[str, dict[str, str]]:
+        return {
+            profile: {
+                "model": route.model,
+                "description": route.description,
+            }
+            for profile, route in self._routes.items()
+        }
 
 
 ROUTING_CONFIG_PATH = (
