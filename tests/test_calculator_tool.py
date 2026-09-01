@@ -6,8 +6,10 @@ from src.tools.base import (
     ToolResult,
 )
 from src.tools.calculator import CalculatorTool
-from src.tools.runtime import tool_registry
-from src.tools.service import ToolService
+from src.tools.runtime import (
+    tool_registry,
+    tool_service,
+)
 
 
 @pytest.mark.parametrize(
@@ -125,11 +127,7 @@ def test_runtime_registers_calculator():
 
 
 def test_calculator_runs_through_tool_service():
-    service = ToolService(
-        tool_registry
-    )
-
-    result = service.run(
+    result = tool_service.run(
         "calculator",
         ToolRequest(
             arguments={

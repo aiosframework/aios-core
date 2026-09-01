@@ -12,12 +12,27 @@ from src.tools.observability import (
     LoggingToolExecutionObserver,
     ToolExecutionEvent,
 )
+from src.tools.policy import (
+    StaticToolPolicy,
+    ToolPolicyDecision,
+)
 from src.tools.registry import ToolRegistry
 from src.tools.service import (
     ToolExecutionError,
     ToolNotFoundError,
     ToolService,
 )
+
+
+def allow_policy(
+    *tool_names: str,
+) -> StaticToolPolicy:
+    return StaticToolPolicy(
+        {
+            name: ToolPolicyDecision.ALLOW
+            for name in tool_names
+        }
+    )
 
 
 class RecordingObserver:
@@ -109,6 +124,9 @@ def test_observer_records_success_metadata():
             SecretTool()
         ),
         observer=observer,
+        policy=allow_policy(
+            "secret-tool"
+        ),
     )
 
     service.run(
@@ -144,6 +162,9 @@ def test_observer_records_declared_failure():
             DeclaredFailureTool()
         ),
         observer=observer,
+        policy=allow_policy(
+            "declared-failure"
+        ),
     )
 
     with pytest.raises(
@@ -200,6 +221,9 @@ def test_observer_records_programming_error():
             BrokenTool()
         ),
         observer=observer,
+        policy=allow_policy(
+            "broken"
+        ),
     )
 
     with pytest.raises(
@@ -223,6 +247,9 @@ def test_observer_failure_does_not_break_tool():
             SecretTool()
         ),
         observer=FailingObserver(),
+        policy=allow_policy(
+            "secret-tool"
+        ),
     )
 
     result = service.run(
@@ -244,6 +271,9 @@ def test_logging_observer_does_not_log_payloads(
         ),
         observer=(
             LoggingToolExecutionObserver()
+        ),
+        policy=allow_policy(
+            "secret-tool"
         ),
     )
 

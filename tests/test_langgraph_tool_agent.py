@@ -14,8 +14,23 @@ from src.agents.llm import LLMAgent
 from src.llm.gateway import LLMToolCall
 from src.tools.calculator import CalculatorTool
 from src.tools.llm_adapter import LLMToolAdapter
+from src.tools.policy import (
+    StaticToolPolicy,
+    ToolPolicyDecision,
+)
 from src.tools.registry import ToolRegistry
 from src.tools.service import ToolService
+
+
+def allow_policy(
+    *tool_names: str,
+) -> StaticToolPolicy:
+    return StaticToolPolicy(
+        {
+            name: ToolPolicyDecision.ALLOW
+            for name in tool_names
+        }
+    )
 
 
 class FakeRouter:
@@ -113,7 +128,10 @@ def build_agent(
         name="assistant",
         agent=llm_agent,
         tool_service=ToolService(
-            registry
+            registry,
+            policy=allow_policy(
+                "calculator"
+            ),
         ),
         tool_adapter=LLMToolAdapter(
             registry
@@ -455,6 +473,9 @@ def test_graph_marks_tool_execution_as_session_scoped():
         tool_service=ToolService(
             registry,
             observer=observer,
+            policy=allow_policy(
+                "calculator"
+            ),
         ),
         tool_adapter=LLMToolAdapter(
             registry

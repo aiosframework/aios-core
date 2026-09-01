@@ -7,12 +7,27 @@ from src.tools.base import (
     ToolRequest,
     ToolResult,
 )
+from src.tools.policy import (
+    StaticToolPolicy,
+    ToolPolicyDecision,
+)
 from src.tools.registry import ToolRegistry
 from src.tools.service import (
     ToolExecutionError,
     ToolNotFoundError,
     ToolService,
 )
+
+
+def allow_policy(
+    *tool_names: str,
+) -> StaticToolPolicy:
+    return StaticToolPolicy(
+        {
+            name: ToolPolicyDecision.ALLOW
+            for name in tool_names
+        }
+    )
 
 
 class SuccessfulTool:
@@ -95,7 +110,12 @@ def test_service_runs_registered_tool():
         SuccessfulTool()
     )
 
-    service = ToolService(registry)
+    service = ToolService(
+        registry,
+        policy=allow_policy(
+            "calculator"
+        ),
+    )
 
     result = service.run(
         "calculator",
@@ -138,7 +158,12 @@ def test_service_maps_declared_tool_failure():
         FailingTool()
     )
 
-    service = ToolService(registry)
+    service = ToolService(
+        registry,
+        policy=allow_policy(
+            "failing"
+        ),
+    )
 
     with pytest.raises(
         ToolExecutionError,
@@ -156,7 +181,12 @@ def test_service_rejects_invalid_tool_result():
         InvalidResultTool()
     )
 
-    service = ToolService(registry)
+    service = ToolService(
+        registry,
+        policy=allow_policy(
+            "invalid-result"
+        ),
+    )
 
     with pytest.raises(
         ToolExecutionError,
@@ -174,7 +204,12 @@ def test_service_does_not_hide_programming_errors():
         BrokenTool()
     )
 
-    service = ToolService(registry)
+    service = ToolService(
+        registry,
+        policy=allow_policy(
+            "broken"
+        ),
+    )
 
     with pytest.raises(
         RuntimeError,
@@ -183,4 +218,72 @@ def test_service_does_not_hide_programming_errors():
         service.run(
             "broken",
             ToolRequest(),
+        )
+
+
+def test_service_denies_registered_tool_without_policy():
+    from src.tools.service import (
+        ToolAuthorizationError,
+    )
+
+    registry = ToolRegistry()
+    registry.register(
+        SuccessfulTool()
+    )
+
+    service = ToolService(
+        registry
+    )
+
+    with pytest.raises(
+        ToolAuthorizationError,
+        match="not authorized",
+    ):
+        service.run(
+            "calculator",
+            ToolRequest(
+                arguments={
+                    "value": 21,
+                }
+            ),
+        )
+
+
+def test_request_context_cannot_bypass_required_approval():
+    from src.tools.service import (
+        ToolApprovalRequiredError,
+    )
+
+    registry = ToolRegistry()
+    registry.register(
+        SuccessfulTool()
+    )
+
+    service = ToolService(
+        registry,
+        policy=StaticToolPolicy(
+            {
+                "calculator": (
+                    ToolPolicyDecision
+                    .APPROVAL_REQUIRED
+                )
+            }
+        ),
+    )
+
+    with pytest.raises(
+        ToolApprovalRequiredError,
+        match="requires approval",
+    ):
+        service.run(
+            "calculator",
+            ToolRequest(
+                arguments={
+                    "value": 21,
+                },
+                context={
+                    "approved": True,
+                    "is_admin": True,
+                },
+            ),
         )

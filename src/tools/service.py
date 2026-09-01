@@ -10,6 +10,11 @@ from src.tools.observability import (
     ToolExecutionEvent,
     ToolExecutionObserver,
 )
+from src.tools.policy import (
+    DenyAllToolPolicy,
+    ToolPolicy,
+    ToolPolicyDecision,
+)
 from src.tools.registry import (
     ToolRegistry,
     ToolRegistryError,
@@ -30,14 +35,31 @@ class ToolExecutionError(ToolServiceError):
     pass
 
 
+class ToolAuthorizationError(
+    ToolServiceError
+):
+    pass
+
+
+class ToolApprovalRequiredError(
+    ToolServiceError
+):
+    pass
+
+
 class ToolService:
     def __init__(
         self,
         registry: ToolRegistry,
         observer: ToolExecutionObserver | None = None,
+        policy: ToolPolicy | None = None,
     ):
         self.registry = registry
         self.observer = observer
+        self.policy = (
+            policy
+            or DenyAllToolPolicy()
+        )
 
     def _record(
         self,
@@ -70,6 +92,40 @@ class ToolService:
                 exc_info=True,
             )
 
+    def _authorize(
+        self,
+        tool_name: str,
+    ) -> None:
+        result = self.policy.evaluate(
+            tool_name
+        )
+
+        if (
+            result.decision
+            is ToolPolicyDecision.ALLOW
+        ):
+            return
+
+        if (
+            result.decision
+            is ToolPolicyDecision.APPROVAL_REQUIRED
+        ):
+            raise ToolApprovalRequiredError(
+                result.reason
+                or (
+                    "Tool execution "
+                    "requires approval."
+                )
+            )
+
+        raise ToolAuthorizationError(
+            result.reason
+            or (
+                "Tool execution "
+                "is not authorized."
+            )
+        )
+
     def run(
         self,
         name: str,
@@ -90,6 +146,10 @@ class ToolService:
                 raise ToolNotFoundError(
                     str(exc)
                 ) from exc
+
+            self._authorize(
+                normalized_name
+            )
 
             try:
                 result = tool.run(request)
