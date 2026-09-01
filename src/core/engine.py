@@ -1,9 +1,9 @@
-import httpx
 import psycopg
 import redis
 from qdrant_client import QdrantClient
 
 from src.core.settings import settings
+from src.llm.gateway import LLMGatewayError, llm_gateway
 
 
 class AIEngineError(RuntimeError):
@@ -11,12 +11,6 @@ class AIEngineError(RuntimeError):
 
 
 class AIEngine:
-
-    def _litellm_headers(self) -> dict[str, str]:
-        return {
-            "Authorization": f"Bearer {settings.LITELLM_MASTER_KEY}",
-        }
-
     def _postgres_ready(self) -> bool:
         try:
             with psycopg.connect(
@@ -30,7 +24,7 @@ class AIEngine:
                 cursor.execute("SELECT 1")
                 return cursor.fetchone() == (1,)
         except Exception:  # noqa: BLE001
-            # Health probes must report unavailable instead of propagating dependency errors.
+            # Health probes report unavailable instead of propagating dependency errors.
             return False
 
     def _redis_ready(self) -> bool:
@@ -42,7 +36,7 @@ class AIEngine:
             )
             return bool(client.ping())
         except Exception:  # noqa: BLE001
-            # Health probes must report unavailable instead of propagating dependency errors.
+            # Health probes report unavailable instead of propagating dependency errors.
             return False
 
     def _qdrant_ready(self) -> bool:
@@ -55,91 +49,30 @@ class AIEngine:
             client.get_collections()
             return True
         except Exception:  # noqa: BLE001
-            # Health probes must report unavailable instead of propagating dependency errors.
-            return False
-
-    def _litellm_ready(self) -> bool:
-        try:
-            response = httpx.get(
-                f"{settings.LITELLM_URL.rstrip('/')}/v1/models",
-                headers=self._litellm_headers(),
-                timeout=2,
-            )
-            return response.status_code == 200
-        except Exception:  # noqa: BLE001
-            # Health probes must report unavailable instead of propagating dependency errors.
+            # Health probes report unavailable instead of propagating dependency errors.
             return False
 
     def health(self):
-        memory_ready = all([
-            self._postgres_ready(),
-            self._redis_ready(),
-            self._qdrant_ready(),
-        ])
+        memory_ready = all(
+            [
+                self._postgres_ready(),
+                self._redis_ready(),
+                self._qdrant_ready(),
+            ]
+        )
 
         return {
             "engine": "online",
             "agents": 0,
             "memory": "ready" if memory_ready else "unavailable",
-            "llm": "gateway_ready" if self._litellm_ready() else "unavailable",
+            "llm": "gateway_ready" if llm_gateway.is_ready() else "unavailable",
         }
 
     def chat(self, message: str) -> dict[str, str]:
-        model = settings.LITELLM_MODEL
-
         try:
-            response = httpx.post(
-                f"{settings.LITELLM_URL.rstrip('/')}/v1/chat/completions",
-                headers={
-                    **self._litellm_headers(),
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": model,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": message,
-                        }
-                    ],
-                    "max_tokens": 300,
-                },
-                timeout=60,
-            )
-        except httpx.RequestError as exc:
-            raise AIEngineError("LiteLLM gateway is unreachable.") from exc
-
-        if response.status_code != 200:
-            try:
-                payload = response.json()
-                detail = payload.get("error", {}).get(
-                    "message",
-                    "Upstream model request failed.",
-                )
-            except ValueError:
-                detail = "Upstream model request failed."
-
-            raise AIEngineError(
-                f"LiteLLM returned HTTP {response.status_code}: {detail}"
-            )
-
-        try:
-            payload = response.json()
-            content = payload["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError, ValueError) as exc:
-            raise AIEngineError(
-                "LiteLLM returned an unexpected response."
-            ) from exc
-
-        if not isinstance(content, str):
-            raise AIEngineError(
-                "LiteLLM returned an empty response."
-            )
-
-        return {
-            "model": model,
-            "response": content,
-        }
+            return llm_gateway.chat(message)
+        except LLMGatewayError as exc:
+            raise AIEngineError(str(exc)) from exc
 
 
 engine = AIEngine()
