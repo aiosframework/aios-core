@@ -1,5 +1,6 @@
 import pytest
 
+from src.security.base import Principal
 from src.tools.base import (
     ToolError,
     ToolRequest,
@@ -121,9 +122,7 @@ def test_calculator_rejects_boolean_as_number():
 
 
 def test_runtime_registers_calculator():
-    assert tool_registry.names() == [
-        "calculator"
-    ]
+    assert tool_registry.names() == ["calculator"]
 
 
 def test_calculator_runs_through_tool_service():
@@ -138,6 +137,10 @@ def test_calculator_runs_through_tool_service():
             context={
                 "source": "integration-test",
             },
+            principal=Principal(
+                subject="integration-operator",
+                roles=frozenset({"operator"}),
+            ),
         ),
     )
 
@@ -158,11 +161,5 @@ def test_calculator_has_trusted_metadata():
 
     tool = CalculatorTool()
 
-    assert (
-        tool.category
-        is ToolCategory.COMPUTE
-    )
-    assert (
-        tool.risk_level
-        is ToolRiskLevel.LOW
-    )
+    assert tool.category is ToolCategory.COMPUTE
+    assert tool.risk_level is ToolRiskLevel.LOW

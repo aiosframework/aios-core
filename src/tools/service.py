@@ -38,15 +38,11 @@ class ToolExecutionError(ToolServiceError):
     pass
 
 
-class ToolAuthorizationError(
-    ToolServiceError
-):
+class ToolAuthorizationError(ToolServiceError):
     pass
 
 
-class ToolApprovalRequiredError(
-    ToolServiceError
-):
+class ToolApprovalRequiredError(ToolServiceError):
     pass
 
 
@@ -59,10 +55,7 @@ class ToolService:
     ):
         self.registry = registry
         self.observer = observer
-        self.policy = (
-            policy
-            or DenyAllToolPolicy()
-        )
+        self.policy = policy or DenyAllToolPolicy()
 
     def _record(
         self,
@@ -79,23 +72,12 @@ class ToolService:
 
         event = ToolExecutionEvent(
             tool_name=tool_name,
-            duration_ms=(
-                perf_counter() - started_at
-            )
-            * 1000,
+            duration_ms=(perf_counter() - started_at) * 1000,
             success=success,
             error_type=error_type,
             session_present=session_present,
-            policy_decision=(
-                policy_result.decision.value
-                if policy_result is not None
-                else None
-            ),
-            policy_source=(
-                policy_result.source.value
-                if policy_result is not None
-                else None
-            ),
+            policy_decision=(policy_result.decision.value if policy_result is not None else None),
+            policy_source=(policy_result.source.value if policy_result is not None else None),
         )
 
         try:
@@ -109,46 +91,28 @@ class ToolService:
     def _evaluate_policy(
         self,
         tool: Tool,
+        request: ToolRequest,
     ) -> ToolPolicyResult:
         policy_input = ToolPolicyInput(
             name=tool.name.strip().lower(),
             category=tool.category,
             risk_level=tool.risk_level,
+            principal=request.principal,
         )
 
-        return self.policy.evaluate(
-            policy_input
-        )
+        return self.policy.evaluate(policy_input)
 
     @staticmethod
     def _authorize(
         result: ToolPolicyResult,
     ) -> None:
-        if (
-            result.decision
-            is ToolPolicyDecision.ALLOW
-        ):
+        if result.decision is ToolPolicyDecision.ALLOW:
             return
 
-        if (
-            result.decision
-            is ToolPolicyDecision.APPROVAL_REQUIRED
-        ):
-            raise ToolApprovalRequiredError(
-                result.reason
-                or (
-                    "Tool execution "
-                    "requires approval."
-                )
-            )
+        if result.decision is ToolPolicyDecision.APPROVAL_REQUIRED:
+            raise ToolApprovalRequiredError(result.reason or ("Tool execution requires approval."))
 
-        raise ToolAuthorizationError(
-            result.reason
-            or (
-                "Tool execution "
-                "is not authorized."
-            )
-        )
+        raise ToolAuthorizationError(result.reason or ("Tool execution is not authorized."))
 
     def run(
         self,
@@ -158,42 +122,28 @@ class ToolService:
         session_present: bool = False,
     ) -> ToolResult:
         started_at = perf_counter()
-        normalized_name = (
-            name.strip().lower()
-            or "<empty>"
-        )
+        normalized_name = name.strip().lower() or "<empty>"
         policy_result: ToolPolicyResult | None = None
 
         try:
             try:
                 tool = self.registry.get(name)
             except ToolRegistryError as exc:
-                raise ToolNotFoundError(
-                    str(exc)
-                ) from exc
+                raise ToolNotFoundError(str(exc)) from exc
 
-            policy_result = self._evaluate_policy(
-                tool
-            )
-            self._authorize(
-                policy_result
-            )
+            policy_result = self._evaluate_policy(tool, request)
+            self._authorize(policy_result)
 
             try:
                 result = tool.run(request)
             except ToolError as exc:
-                raise ToolExecutionError(
-                    str(exc)
-                ) from exc
+                raise ToolExecutionError(str(exc)) from exc
 
             if not isinstance(
                 result,
                 ToolResult,
             ):
-                raise ToolExecutionError(
-                    f"tool '{normalized_name}' "
-                    "returned an invalid result."
-                )
+                raise ToolExecutionError(f"tool '{normalized_name}' returned an invalid result.")
 
         except Exception as exc:
             self._record(

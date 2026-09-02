@@ -2,6 +2,7 @@ from typing import ClassVar
 
 import pytest
 
+from src.security.base import Principal
 from src.tools.base import (
     ToolCategory,
     ToolError,
@@ -11,6 +12,8 @@ from src.tools.base import (
 )
 from src.tools.policy import (
     MetadataToolPolicy,
+    RoleCapabilityToolPolicy,
+    ToolCapability,
     ToolPolicyDecision,
     ToolPolicyDecisionSource,
     ToolPolicyInput,
@@ -28,10 +31,7 @@ def allow_policy(
     *tool_names: str,
 ) -> MetadataToolPolicy:
     return MetadataToolPolicy(
-        tool_decisions={
-            name: ToolPolicyDecision.ALLOW
-            for name in tool_names
-        }
+        tool_decisions={name: ToolPolicyDecision.ALLOW for name in tool_names}
     )
 
 
@@ -55,10 +55,7 @@ class SuccessfulTool:
         request: ToolRequest,
     ) -> ToolResult:
         return ToolResult(
-            output=(
-                request.arguments["value"]
-                * 2
-            ),
+            output=(request.arguments["value"] * 2),
             metadata={
                 "tool": self.name,
             },
@@ -78,9 +75,7 @@ class FailingTool:
         self,
         request: ToolRequest,
     ) -> ToolResult:
-        raise ToolError(
-            "tool execution failed."
-        )
+        raise ToolError("tool execution failed.")
 
 
 class InvalidResultTool:
@@ -112,22 +107,16 @@ class BrokenTool:
         self,
         request: ToolRequest,
     ) -> ToolResult:
-        raise RuntimeError(
-            "programming bug"
-        )
+        raise RuntimeError("programming bug")
 
 
 def test_service_runs_registered_tool():
     registry = ToolRegistry()
-    registry.register(
-        SuccessfulTool()
-    )
+    registry.register(SuccessfulTool())
 
     service = ToolService(
         registry,
-        policy=allow_policy(
-            "calculator"
-        ),
+        policy=allow_policy("calculator"),
     )
 
     result = service.run(
@@ -151,9 +140,7 @@ def test_service_runs_registered_tool():
 
 
 def test_service_maps_unknown_tool():
-    service = ToolService(
-        ToolRegistry()
-    )
+    service = ToolService(ToolRegistry())
 
     with pytest.raises(
         ToolNotFoundError,
@@ -167,15 +154,11 @@ def test_service_maps_unknown_tool():
 
 def test_service_maps_declared_tool_failure():
     registry = ToolRegistry()
-    registry.register(
-        FailingTool()
-    )
+    registry.register(FailingTool())
 
     service = ToolService(
         registry,
-        policy=allow_policy(
-            "failing"
-        ),
+        policy=allow_policy("failing"),
     )
 
     with pytest.raises(
@@ -190,15 +173,11 @@ def test_service_maps_declared_tool_failure():
 
 def test_service_rejects_invalid_tool_result():
     registry = ToolRegistry()
-    registry.register(
-        InvalidResultTool()
-    )
+    registry.register(InvalidResultTool())
 
     service = ToolService(
         registry,
-        policy=allow_policy(
-            "invalid-result"
-        ),
+        policy=allow_policy("invalid-result"),
     )
 
     with pytest.raises(
@@ -213,15 +192,11 @@ def test_service_rejects_invalid_tool_result():
 
 def test_service_does_not_hide_programming_errors():
     registry = ToolRegistry()
-    registry.register(
-        BrokenTool()
-    )
+    registry.register(BrokenTool())
 
     service = ToolService(
         registry,
-        policy=allow_policy(
-            "broken"
-        ),
+        policy=allow_policy("broken"),
     )
 
     with pytest.raises(
@@ -240,13 +215,9 @@ def test_service_denies_registered_tool_without_policy():
     )
 
     registry = ToolRegistry()
-    registry.register(
-        SuccessfulTool()
-    )
+    registry.register(SuccessfulTool())
 
-    service = ToolService(
-        registry
-    )
+    service = ToolService(registry)
 
     with pytest.raises(
         ToolAuthorizationError,
@@ -268,19 +239,12 @@ def test_request_context_cannot_bypass_required_approval():
     )
 
     registry = ToolRegistry()
-    registry.register(
-        SuccessfulTool()
-    )
+    registry.register(SuccessfulTool())
 
     service = ToolService(
         registry,
         policy=MetadataToolPolicy(
-            tool_decisions={
-                "calculator": (
-                    ToolPolicyDecision
-                    .APPROVAL_REQUIRED
-                )
-            }
+            tool_decisions={"calculator": (ToolPolicyDecision.APPROVAL_REQUIRED)}
         ),
     )
 
@@ -305,9 +269,7 @@ def test_request_context_cannot_bypass_required_approval():
 def test_policy_input_uses_registered_tool_metadata():
     class RecordingPolicy:
         def __init__(self):
-            self.inputs: list[
-                ToolPolicyInput
-            ] = []
+            self.inputs: list[ToolPolicyInput] = []
 
         def evaluate(
             self,
@@ -316,18 +278,12 @@ def test_policy_input_uses_registered_tool_metadata():
             self.inputs.append(tool)
 
             return ToolPolicyResult(
-                decision=(
-                    ToolPolicyDecision.ALLOW
-                ),
-                source=(
-                    ToolPolicyDecisionSource.TOOL
-                ),
+                decision=(ToolPolicyDecision.ALLOW),
+                source=(ToolPolicyDecisionSource.TOOL),
             )
 
     registry = ToolRegistry()
-    registry.register(
-        SuccessfulTool()
-    )
+    registry.register(SuccessfulTool())
 
     policy = RecordingPolicy()
 
@@ -392,15 +348,10 @@ def test_metadata_policy_category_requires_approval():
         registry,
         policy=MetadataToolPolicy(
             category_decisions={
-                ToolCategory.EXTERNAL_IO: (
-                    ToolPolicyDecision
-                    .APPROVAL_REQUIRED
-                ),
+                ToolCategory.EXTERNAL_IO: (ToolPolicyDecision.APPROVAL_REQUIRED),
             },
             risk_decisions={
-                ToolRiskLevel.HIGH: (
-                    ToolPolicyDecision.ALLOW
-                ),
+                ToolRiskLevel.HIGH: (ToolPolicyDecision.ALLOW),
             },
         ),
     )
@@ -450,12 +401,8 @@ def test_metadata_policy_uses_trusted_risk_not_context():
         registry,
         policy=MetadataToolPolicy(
             risk_decisions={
-                ToolRiskLevel.HIGH: (
-                    ToolPolicyDecision.DENY
-                ),
-                ToolRiskLevel.LOW: (
-                    ToolPolicyDecision.ALLOW
-                ),
+                ToolRiskLevel.HIGH: (ToolPolicyDecision.DENY),
+                ToolRiskLevel.LOW: (ToolPolicyDecision.ALLOW),
             },
         ),
     )
@@ -480,3 +427,87 @@ def test_metadata_policy_uses_trusted_risk_not_context():
         )
 
     assert tool.run_calls == 0
+
+
+def test_context_cannot_grant_tool_execute_capability():
+    from src.tools.service import (
+        ToolAuthorizationError,
+    )
+
+    registry = ToolRegistry()
+    registry.register(SuccessfulTool())
+
+    service = ToolService(
+        registry,
+        policy=RoleCapabilityToolPolicy(
+            allow_policy("calculator"),
+            role_capabilities={
+                "operator": frozenset(
+                    {
+                        ToolCapability.EXECUTE,
+                    }
+                ),
+            },
+        ),
+    )
+
+    with pytest.raises(
+        ToolAuthorizationError,
+        match="not authorized",
+    ):
+        service.run(
+            "calculator",
+            ToolRequest(
+                arguments={
+                    "value": 21,
+                },
+                principal=Principal(
+                    subject="viewer-user",
+                    roles=frozenset({"viewer"}),
+                ),
+                context={
+                    "role": "operator",
+                    "roles": ["operator"],
+                    "capability": "tool.execute",
+                    "is_admin": True,
+                    "approved": True,
+                },
+            ),
+        )
+
+
+def test_trusted_operator_can_pass_capability_gate():
+    registry = ToolRegistry()
+    registry.register(SuccessfulTool())
+
+    service = ToolService(
+        registry,
+        policy=RoleCapabilityToolPolicy(
+            allow_policy("calculator"),
+            role_capabilities={
+                "operator": frozenset(
+                    {
+                        ToolCapability.EXECUTE,
+                    }
+                ),
+            },
+        ),
+    )
+
+    result = service.run(
+        "calculator",
+        ToolRequest(
+            arguments={
+                "value": 21,
+            },
+            principal=Principal(
+                subject="operator-user",
+                roles=frozenset({"operator"}),
+            ),
+            context={
+                "role": "viewer",
+            },
+        ),
+    )
+
+    assert result.output == 42

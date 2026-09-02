@@ -1,5 +1,6 @@
 import pytest
 
+from src.security.base import Principal
 from src.tools.base import (
     ToolCategory,
     ToolRiskLevel,
@@ -7,6 +8,8 @@ from src.tools.base import (
 from src.tools.policy import (
     DenyAllToolPolicy,
     MetadataToolPolicy,
+    RoleCapabilityToolPolicy,
+    ToolCapability,
     ToolPolicyConfigurationError,
     ToolPolicyDecision,
     ToolPolicyDecisionSource,
@@ -17,12 +20,8 @@ from src.tools.policy import (
 def policy_input(
     name: str,
     *,
-    category: ToolCategory = (
-        ToolCategory.COMPUTE
-    ),
-    risk_level: ToolRiskLevel = (
-        ToolRiskLevel.LOW
-    ),
+    category: ToolCategory = (ToolCategory.COMPUTE),
+    risk_level: ToolRiskLevel = (ToolRiskLevel.LOW),
 ) -> ToolPolicyInput:
     return ToolPolicyInput(
         name=name,
@@ -32,153 +31,83 @@ def policy_input(
 
 
 def test_deny_all_policy_denies_tool():
-    result = (
-        DenyAllToolPolicy()
-        .evaluate(
-            policy_input("calculator")
-        )
-    )
+    result = DenyAllToolPolicy().evaluate(policy_input("calculator"))
 
-    assert (
-        result.decision
-        is ToolPolicyDecision.DENY
-    )
+    assert result.decision is ToolPolicyDecision.DENY
     assert result.reason is not None
 
 
 def test_metadata_policy_allows_configured_tool_name():
-    policy = MetadataToolPolicy(
-        tool_decisions={
-            "calculator": (
-                ToolPolicyDecision.ALLOW
-            )
-        }
-    )
+    policy = MetadataToolPolicy(tool_decisions={"calculator": (ToolPolicyDecision.ALLOW)})
 
-    result = policy.evaluate(
-        policy_input("CALCULATOR")
-    )
+    result = policy.evaluate(policy_input("CALCULATOR"))
 
-    assert (
-        result.decision
-        is ToolPolicyDecision.ALLOW
-    )
+    assert result.decision is ToolPolicyDecision.ALLOW
     assert result.reason is None
 
 
 def test_metadata_policy_denies_unconfigured_tool_name():
-    policy = MetadataToolPolicy(
-        tool_decisions={
-            "calculator": (
-                ToolPolicyDecision.ALLOW
-            )
-        }
-    )
+    policy = MetadataToolPolicy(tool_decisions={"calculator": (ToolPolicyDecision.ALLOW)})
 
-    result = policy.evaluate(
-        policy_input("filesystem")
-    )
+    result = policy.evaluate(policy_input("filesystem"))
 
-    assert (
-        result.decision
-        is ToolPolicyDecision.DENY
-    )
+    assert result.decision is ToolPolicyDecision.DENY
 
 
 def test_metadata_policy_can_require_approval_for_tool_name():
-    policy = MetadataToolPolicy(
-        tool_decisions={
-            "browser": (
-                ToolPolicyDecision.APPROVAL_REQUIRED
-            )
-        }
-    )
+    policy = MetadataToolPolicy(tool_decisions={"browser": (ToolPolicyDecision.APPROVAL_REQUIRED)})
 
-    result = policy.evaluate(
-        policy_input("browser")
-    )
+    result = policy.evaluate(policy_input("browser"))
 
-    assert (
-        result.decision
-        is (
-            ToolPolicyDecision
-            .APPROVAL_REQUIRED
-        )
-    )
+    assert result.decision is (ToolPolicyDecision.APPROVAL_REQUIRED)
     assert result.reason is not None
 
 
 def test_metadata_policy_prefers_tool_decision():
     policy = MetadataToolPolicy(
         tool_decisions={
-            " Calculator ": (
-                ToolPolicyDecision.ALLOW
-            ),
+            " Calculator ": (ToolPolicyDecision.ALLOW),
         },
         category_decisions={
-            ToolCategory.COMPUTE: (
-                ToolPolicyDecision.DENY
-            ),
+            ToolCategory.COMPUTE: (ToolPolicyDecision.DENY),
         },
         risk_decisions={
-            ToolRiskLevel.LOW: (
-                ToolPolicyDecision.DENY
-            ),
+            ToolRiskLevel.LOW: (ToolPolicyDecision.DENY),
         },
     )
 
-    result = policy.evaluate(
-        policy_input("CALCULATOR")
-    )
+    result = policy.evaluate(policy_input("CALCULATOR"))
 
-    assert (
-        result.decision
-        is ToolPolicyDecision.ALLOW
-    )
+    assert result.decision is ToolPolicyDecision.ALLOW
     assert result.reason is None
 
 
 def test_metadata_policy_prefers_category_over_risk():
     policy = MetadataToolPolicy(
         category_decisions={
-            ToolCategory.EXTERNAL_IO: (
-                ToolPolicyDecision
-                .APPROVAL_REQUIRED
-            ),
+            ToolCategory.EXTERNAL_IO: (ToolPolicyDecision.APPROVAL_REQUIRED),
         },
         risk_decisions={
-            ToolRiskLevel.HIGH: (
-                ToolPolicyDecision.ALLOW
-            ),
+            ToolRiskLevel.HIGH: (ToolPolicyDecision.ALLOW),
         },
     )
 
     result = policy.evaluate(
         policy_input(
             "browser",
-            category=(
-                ToolCategory.EXTERNAL_IO
-            ),
+            category=(ToolCategory.EXTERNAL_IO),
             risk_level=ToolRiskLevel.HIGH,
         )
     )
 
-    assert (
-        result.decision
-        is (
-            ToolPolicyDecision
-            .APPROVAL_REQUIRED
-        )
-    )
+    assert result.decision is (ToolPolicyDecision.APPROVAL_REQUIRED)
     assert result.reason is not None
 
 
 def test_metadata_policy_uses_risk_fallback():
     policy = MetadataToolPolicy(
         risk_decisions={
-            ToolRiskLevel.HIGH: (
-                ToolPolicyDecision.ALLOW
-            ),
+            ToolRiskLevel.HIGH: (ToolPolicyDecision.ALLOW),
         },
     )
 
@@ -190,10 +119,7 @@ def test_metadata_policy_uses_risk_fallback():
         )
     )
 
-    assert (
-        result.decision
-        is ToolPolicyDecision.ALLOW
-    )
+    assert result.decision is ToolPolicyDecision.ALLOW
     assert result.reason is None
 
 
@@ -208,10 +134,7 @@ def test_metadata_policy_denies_without_match():
         )
     )
 
-    assert (
-        result.decision
-        is ToolPolicyDecision.DENY
-    )
+    assert result.decision is ToolPolicyDecision.DENY
     assert result.reason is not None
 
 
@@ -246,12 +169,8 @@ def test_metadata_policy_rejects_duplicate_normalized_names():
     ):
         MetadataToolPolicy(
             tool_decisions={
-                "calculator": (
-                    ToolPolicyDecision.ALLOW
-                ),
-                " Calculator ": (
-                    ToolPolicyDecision.DENY
-                ),
+                "calculator": (ToolPolicyDecision.ALLOW),
+                " Calculator ": (ToolPolicyDecision.DENY),
             }
         )
 
@@ -323,75 +242,149 @@ def test_policy_reports_tool_decision_source():
         }
     )
 
-    result = policy.evaluate(
-        policy_input("calculator")
-    )
+    result = policy.evaluate(policy_input("calculator"))
 
-    assert (
-        result.source
-        is ToolPolicyDecisionSource.TOOL
-    )
+    assert result.source is ToolPolicyDecisionSource.TOOL
 
 
 def test_policy_reports_category_decision_source():
     policy = MetadataToolPolicy(
-        category_decisions={
-            ToolCategory.COMPUTE: (
-                ToolPolicyDecision.ALLOW
-            )
-        }
+        category_decisions={ToolCategory.COMPUTE: (ToolPolicyDecision.ALLOW)}
     )
 
-    result = policy.evaluate(
-        policy_input("calculator")
-    )
+    result = policy.evaluate(policy_input("calculator"))
 
-    assert (
-        result.source
-        is ToolPolicyDecisionSource.CATEGORY
-    )
+    assert result.source is ToolPolicyDecisionSource.CATEGORY
 
 
 def test_policy_reports_risk_decision_source():
-    policy = MetadataToolPolicy(
-        risk_decisions={
-            ToolRiskLevel.LOW: (
-                ToolPolicyDecision.ALLOW
-            )
-        }
-    )
+    policy = MetadataToolPolicy(risk_decisions={ToolRiskLevel.LOW: (ToolPolicyDecision.ALLOW)})
 
-    result = policy.evaluate(
-        policy_input("calculator")
-    )
+    result = policy.evaluate(policy_input("calculator"))
 
-    assert (
-        result.source
-        is ToolPolicyDecisionSource.RISK
-    )
+    assert result.source is ToolPolicyDecisionSource.RISK
 
 
 def test_policy_reports_default_decision_source():
-    result = MetadataToolPolicy().evaluate(
-        policy_input("calculator")
-    )
+    result = MetadataToolPolicy().evaluate(policy_input("calculator"))
 
-    assert (
-        result.decision
-        is ToolPolicyDecision.DENY
-    )
-    assert (
-        result.source
-        is ToolPolicyDecisionSource.DEFAULT
-    )
+    assert result.decision is ToolPolicyDecision.DENY
+    assert result.source is ToolPolicyDecisionSource.DEFAULT
 
 
 def test_deny_all_reports_default_decision_source():
-    result = DenyAllToolPolicy().evaluate(
-        policy_input("calculator")
+    result = DenyAllToolPolicy().evaluate(policy_input("calculator"))
+
+    assert result.source is ToolPolicyDecisionSource.DEFAULT
+
+
+def test_role_capability_policy_requires_principal():
+    policy = RoleCapabilityToolPolicy(
+        MetadataToolPolicy(tool_decisions={"calculator": (ToolPolicyDecision.ALLOW)}),
+        role_capabilities={
+            "operator": frozenset(
+                {
+                    ToolCapability.EXECUTE,
+                }
+            ),
+        },
     )
 
-    assert (
-        result.source
-        is ToolPolicyDecisionSource.DEFAULT
+    result = policy.evaluate(
+        ToolPolicyInput(
+            name="calculator",
+            category=ToolCategory.COMPUTE,
+            risk_level=ToolRiskLevel.LOW,
+        )
     )
+
+    assert result.decision is ToolPolicyDecision.DENY
+
+    assert result.source is ToolPolicyDecisionSource.CAPABILITY
+
+
+def test_role_capability_policy_denies_unprivileged_role():
+    policy = RoleCapabilityToolPolicy(
+        MetadataToolPolicy(tool_decisions={"calculator": (ToolPolicyDecision.ALLOW)}),
+        role_capabilities={
+            "operator": frozenset(
+                {
+                    ToolCapability.EXECUTE,
+                }
+            ),
+        },
+    )
+
+    result = policy.evaluate(
+        ToolPolicyInput(
+            name="calculator",
+            category=ToolCategory.COMPUTE,
+            risk_level=ToolRiskLevel.LOW,
+            principal=Principal(
+                subject="viewer-user",
+                roles=frozenset({"viewer"}),
+            ),
+        )
+    )
+
+    assert result.decision is ToolPolicyDecision.DENY
+
+    assert result.source is ToolPolicyDecisionSource.CAPABILITY
+
+
+def test_role_capability_policy_delegates_for_operator():
+    policy = RoleCapabilityToolPolicy(
+        MetadataToolPolicy(tool_decisions={"calculator": (ToolPolicyDecision.ALLOW)}),
+        role_capabilities={
+            "operator": frozenset(
+                {
+                    ToolCapability.EXECUTE,
+                }
+            ),
+        },
+    )
+
+    result = policy.evaluate(
+        ToolPolicyInput(
+            name="calculator",
+            category=ToolCategory.COMPUTE,
+            risk_level=ToolRiskLevel.LOW,
+            principal=Principal(
+                subject="operator-user",
+                roles=frozenset({"operator"}),
+            ),
+        )
+    )
+
+    assert result.decision is ToolPolicyDecision.ALLOW
+
+    assert result.source is ToolPolicyDecisionSource.TOOL
+
+
+def test_role_capability_does_not_override_metadata_deny():
+    policy = RoleCapabilityToolPolicy(
+        MetadataToolPolicy(tool_decisions={"calculator": (ToolPolicyDecision.ALLOW)}),
+        role_capabilities={
+            "operator": frozenset(
+                {
+                    ToolCapability.EXECUTE,
+                }
+            ),
+        },
+    )
+
+    result = policy.evaluate(
+        ToolPolicyInput(
+            name="filesystem",
+            category=ToolCategory.FILESYSTEM,
+            risk_level=ToolRiskLevel.LOW,
+            principal=Principal(
+                subject="operator-user",
+                roles=frozenset({"operator"}),
+            ),
+        )
+    )
+
+    assert result.decision is ToolPolicyDecision.DENY
+
+    assert result.source is ToolPolicyDecisionSource.DEFAULT
