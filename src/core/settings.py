@@ -3,7 +3,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-
     APP_NAME: str = "AIOS"
     APP_VERSION: str = "0.1.0"
 
@@ -25,6 +24,8 @@ class Settings(BaseSettings):
     API_AUTH_TOKEN: SecretStr | None = None
     API_AUTH_SUBJECT: str = "local-operator"
     API_AUTH_ROLES: str = ""
+
+    APPROVAL_TTL_SECONDS: int = 900
 
     LITELLM_URL: str = "http://localhost:4000"
     LITELLM_MASTER_KEY: str

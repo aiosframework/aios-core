@@ -48,6 +48,7 @@ def approval_record(
         status=status,
         decided_by_subject=(decided_by_subject),
         created_at=now,
+        expires_at=now,
         decided_at=(None if status is ApprovalStatus.PENDING else now),
         consumed_at=None,
     )

@@ -25,7 +25,20 @@ class PostgresApprovalRepository:
         user: str,
         password: str,
         connect_timeout: int = 2,
+        ttl_seconds: int = 900,
     ):
+        if (
+            isinstance(ttl_seconds, bool)
+            or not isinstance(
+                ttl_seconds,
+                int,
+            )
+            or ttl_seconds <= 0
+        ):
+            raise ApprovalValidationError("ttl_seconds must be greater than zero.")
+
+        self._ttl_seconds = ttl_seconds
+
         self._connection_kwargs = {
             "host": host,
             "port": port,
@@ -121,6 +134,7 @@ class PostgresApprovalRepository:
                 None if row.get("decided_by_subject") is None else str(row["decided_by_subject"])
             ),
             created_at=row["created_at"],
+            expires_at=row["expires_at"],
             decided_at=row.get("decided_at"),
             consumed_at=row.get("consumed_at"),
         )
@@ -136,6 +150,7 @@ class PostgresApprovalRepository:
             status,
             decided_by_subject,
             created_at,
+            expires_at,
             decided_at,
             consumed_at
         """
@@ -172,7 +187,8 @@ class PostgresApprovalRepository:
                     tool_name,
                     arguments_sha256,
                     session_id,
-                    status
+                    status,
+                    expires_at
                 )
             VALUES (
                 %s,
@@ -180,7 +196,12 @@ class PostgresApprovalRepository:
                 %s,
                 %s,
                 %s,
-                'pending'
+                'pending',
+                CURRENT_TIMESTAMP
+                    + (
+                        %s
+                        * INTERVAL '1 second'
+                    )
             )
             RETURNING
                 {self._returning_columns()}
@@ -192,6 +213,7 @@ class PostgresApprovalRepository:
             normalized_tool,
             fingerprint,
             normalized_session,
+            self._ttl_seconds,
         )
 
         try:
@@ -244,6 +266,8 @@ class PostgresApprovalRepository:
                     CURRENT_TIMESTAMP
             WHERE approval_id = %s
               AND status = 'pending'
+              AND expires_at
+                  > CURRENT_TIMESTAMP
             RETURNING
                 {self._returning_columns()}
         """
@@ -330,6 +354,8 @@ class PostgresApprovalRepository:
                     CURRENT_TIMESTAMP
             WHERE approval_id = %s
               AND status = 'approved'
+              AND expires_at
+                  > CURRENT_TIMESTAMP
               AND requester_subject = %s
               AND tool_name = %s
               AND arguments_sha256 = %s

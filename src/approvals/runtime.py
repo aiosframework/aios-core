@@ -9,4 +9,5 @@ approval_repository = PostgresApprovalRepository(
     dbname=settings.POSTGRES_DB,
     user=settings.POSTGRES_USER,
     password=settings.POSTGRES_PASSWORD,
+    ttl_seconds=(settings.APPROVAL_TTL_SECONDS),
 )

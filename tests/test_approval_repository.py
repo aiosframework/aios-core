@@ -41,6 +41,8 @@ def approval_row(
             }
         )
 
+    now = datetime.now(UTC)
+
     return {
         "approval_id": approval_id,
         "requester_subject": (requester_subject),
@@ -49,7 +51,8 @@ def approval_row(
         "session_id": session_id,
         "status": status,
         "decided_by_subject": (decided_by_subject),
-        "created_at": datetime.now(UTC),
+        "created_at": now,
+        "expires_at": now,
         "decided_at": decided_at,
         "consumed_at": consumed_at,
     }
@@ -214,6 +217,12 @@ def test_create_stores_only_argument_fingerprint(
 
     assert "arguments_sha256" in query
 
+    assert "expires_at" in query
+
+    assert "CURRENT_TIMESTAMP" in query
+
+    assert "INTERVAL '1 second'" in query
+
     assert "do-not-store" not in query
 
     assert "do-not-store" not in repr(params)
@@ -223,6 +232,7 @@ def test_create_stores_only_argument_fingerprint(
         "calculator",
         fingerprint_tool_arguments({"secret": ("do-not-store")}),
         "session-1",
+        900,
     )
 
 

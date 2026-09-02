@@ -44,6 +44,7 @@ class ApprovalRecord:
     status: ApprovalStatus
     decided_by_subject: str | None
     created_at: datetime
+    expires_at: datetime
     decided_at: datetime | None
     consumed_at: datetime | None
 

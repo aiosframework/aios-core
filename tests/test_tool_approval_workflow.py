@@ -88,6 +88,7 @@ class FakeApprovalRepository:
             status=(ApprovalStatus.PENDING),
             decided_by_subject=None,
             created_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC),
             decided_at=None,
             consumed_at=None,
         )
