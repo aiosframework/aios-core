@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     HTTPS_CONNECTOR_ALLOWED_HOSTS: str = ""
     HTTPS_CONNECTOR_TIMEOUT_SECONDS: float = 5.0
     HTTPS_CONNECTOR_MAX_RESPONSE_BYTES: int = 1048576
+    HTTPS_CONNECTOR_BEARER_TOKEN: SecretStr | None = None
 
     LITELLM_URL: str = "http://localhost:4000"
     LITELLM_MASTER_KEY: str

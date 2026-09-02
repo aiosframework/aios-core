@@ -75,6 +75,7 @@ def build_tool_runtime(
     https_allowed_hosts: str = "",
     https_timeout_seconds: float = 5.0,
     https_max_response_bytes: int = 1048576,
+    https_bearer_token: str | None = None,
     approval_repository_instance: (PostgresApprovalRepository | None) = None,
 ) -> ToolRuntimeComponents:
     if not isinstance(
@@ -165,14 +166,29 @@ def build_tool_runtime(
                 )
             )
 
+        if https_bearer_token is not None and not isinstance(
+            https_bearer_token,
+            str,
+        ):
+            raise ToolRuntimeConfigurationError("HTTPS bearer token must be a string.")
+
+        https_server_headers: dict[
+            str,
+            str,
+        ] = {}
+
+        if https_bearer_token is not None and https_bearer_token.strip():
+            https_server_headers["Authorization"] = "Bearer " + https_bearer_token
+
         try:
             https_connector = HttpsApiConnector(
                 name=https_name,
-                description=(https_description),
-                base_url=(https_base_url.strip()),
-                allowed_hosts=(allowed_hosts),
-                timeout_seconds=(https_timeout_seconds),
-                max_response_bytes=(https_max_response_bytes),
+                description=https_description,
+                base_url=https_base_url.strip(),
+                allowed_hosts=allowed_hosts,
+                timeout_seconds=https_timeout_seconds,
+                max_response_bytes=https_max_response_bytes,
+                server_headers=https_server_headers,
             )
         except HttpsApiConnectorConfigurationError as exc:
             raise (
@@ -223,6 +239,9 @@ _runtime = build_tool_runtime(
     https_allowed_hosts=settings.HTTPS_CONNECTOR_ALLOWED_HOSTS,
     https_timeout_seconds=settings.HTTPS_CONNECTOR_TIMEOUT_SECONDS,
     https_max_response_bytes=settings.HTTPS_CONNECTOR_MAX_RESPONSE_BYTES,
+    https_bearer_token=settings.HTTPS_CONNECTOR_BEARER_TOKEN.get_secret_value()
+    if settings.HTTPS_CONNECTOR_BEARER_TOKEN is not None
+    else None,
 )
 
 
