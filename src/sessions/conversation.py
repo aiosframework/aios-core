@@ -21,10 +21,12 @@ class ConversationRepository(Protocol):
         profile: str,
         user_content: str,
         assistant_content: str,
+        owner_subject: str | None = None,
     ) -> SessionMetadata: ...
 
     def get_messages(
         self,
         session_id: str,
         limit: int = 20,
+        owner_subject: str | None = None,
     ) -> list[StoredMessage]: ...

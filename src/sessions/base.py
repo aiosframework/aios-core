@@ -10,6 +10,7 @@ class SessionMetadata:
     message_count: int
     created_at: datetime
     updated_at: datetime
+    owner_subject: str | None = None
 
 
 class SessionRepository(Protocol):
@@ -18,18 +19,25 @@ class SessionRepository(Protocol):
         session_id: str,
         profile: str,
         message_increment: int = 2,
+        owner_subject: str | None = None,
     ) -> SessionMetadata: ...
 
     def get(
         self,
         session_id: str,
+        owner_subject: str | None = None,
     ) -> SessionMetadata | None: ...
 
     def delete(
         self,
         session_id: str,
+        owner_subject: str | None = None,
     ) -> bool: ...
 
 
 class SessionRepositoryError(RuntimeError):
+    pass
+
+
+class SessionOwnershipError(SessionRepositoryError):
     pass
