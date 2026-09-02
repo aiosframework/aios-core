@@ -498,3 +498,148 @@ def test_graph_marks_tool_execution_as_session_scoped():
         observer.events[0].session_present
         is True
     )
+
+
+def test_graph_context_cannot_bypass_required_approval():
+    class CountingCalculatorTool(
+        CalculatorTool
+    ):
+        def __init__(self):
+            self.run_calls = 0
+
+        def run(self, request):
+            self.run_calls += 1
+            return super().run(request)
+
+    tool = CountingCalculatorTool()
+
+    registry = ToolRegistry()
+    registry.register(tool)
+
+    gateway = FakeGateway(
+        [
+            {
+                "model": "aios-free",
+                "response": None,
+                "tool_calls": [
+                    tool_call()
+                ],
+            }
+        ]
+    )
+
+    llm_agent = LLMAgent(
+        name="assistant",
+        gateway=gateway,
+        router=FakeRouter(),
+        profile="free",
+    )
+
+    agent = LangGraphToolAgent(
+        name="assistant",
+        agent=llm_agent,
+        tool_service=ToolService(
+            registry,
+            policy=StaticToolPolicy(
+                {
+                    "calculator": (
+                        ToolPolicyDecision
+                        .APPROVAL_REQUIRED
+                    )
+                }
+            ),
+        ),
+        tool_adapter=LLMToolAdapter(
+            registry
+        ),
+    )
+
+    with pytest.raises(
+        AgentError,
+        match="requires approval",
+    ):
+        agent.run(
+            AgentRequest(
+                message="calculate",
+                context={
+                    "approved": True,
+                    "is_admin": True,
+                    "policy": "allow",
+                },
+            )
+        )
+
+    assert tool.run_calls == 0
+    assert len(gateway.calls) == 1
+
+
+def test_graph_context_cannot_bypass_denied_tool():
+    class CountingCalculatorTool(
+        CalculatorTool
+    ):
+        def __init__(self):
+            self.run_calls = 0
+
+        def run(self, request):
+            self.run_calls += 1
+            return super().run(request)
+
+    tool = CountingCalculatorTool()
+
+    registry = ToolRegistry()
+    registry.register(tool)
+
+    gateway = FakeGateway(
+        [
+            {
+                "model": "aios-free",
+                "response": None,
+                "tool_calls": [
+                    tool_call()
+                ],
+            }
+        ]
+    )
+
+    llm_agent = LLMAgent(
+        name="assistant",
+        gateway=gateway,
+        router=FakeRouter(),
+        profile="free",
+    )
+
+    agent = LangGraphToolAgent(
+        name="assistant",
+        agent=llm_agent,
+        tool_service=ToolService(
+            registry,
+            policy=StaticToolPolicy(
+                {
+                    "calculator": (
+                        ToolPolicyDecision.DENY
+                    )
+                }
+            ),
+        ),
+        tool_adapter=LLMToolAdapter(
+            registry
+        ),
+    )
+
+    with pytest.raises(
+        AgentError,
+        match="not authorized",
+    ):
+        agent.run(
+            AgentRequest(
+                message="calculate",
+                context={
+                    "approved": True,
+                    "is_admin": True,
+                    "policy": "allow",
+                },
+            )
+        )
+
+    assert tool.run_calls == 0
+    assert len(gateway.calls) == 1
