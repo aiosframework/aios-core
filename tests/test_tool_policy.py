@@ -1,3 +1,5 @@
+import pytest
+
 from src.tools.base import (
     ToolCategory,
     ToolRiskLevel,
@@ -6,6 +8,7 @@ from src.tools.policy import (
     DenyAllToolPolicy,
     MetadataToolPolicy,
     StaticToolPolicy,
+    ToolPolicyConfigurationError,
     ToolPolicyDecision,
     ToolPolicyInput,
 )
@@ -210,3 +213,104 @@ def test_metadata_policy_denies_without_match():
         is ToolPolicyDecision.DENY
     )
     assert result.reason is not None
+
+
+def test_metadata_policy_rejects_empty_tool_name():
+    with pytest.raises(
+        ToolPolicyConfigurationError,
+        match="name must not be empty",
+    ):
+        MetadataToolPolicy(
+            tool_decisions={
+                "   ": ToolPolicyDecision.ALLOW,
+            }
+        )
+
+
+def test_metadata_policy_rejects_non_string_tool_name():
+    with pytest.raises(
+        ToolPolicyConfigurationError,
+        match="name must be a string",
+    ):
+        MetadataToolPolicy(
+            tool_decisions={
+                42: ToolPolicyDecision.ALLOW,
+            }
+        )
+
+
+def test_metadata_policy_rejects_duplicate_normalized_names():
+    with pytest.raises(
+        ToolPolicyConfigurationError,
+        match="Duplicate tool policy name",
+    ):
+        MetadataToolPolicy(
+            tool_decisions={
+                "calculator": (
+                    ToolPolicyDecision.ALLOW
+                ),
+                " Calculator ": (
+                    ToolPolicyDecision.DENY
+                ),
+            }
+        )
+
+
+def test_metadata_policy_rejects_string_tool_decision():
+    with pytest.raises(
+        ToolPolicyConfigurationError,
+        match="must be a ToolPolicyDecision",
+    ):
+        MetadataToolPolicy(
+            tool_decisions={
+                "calculator": "allow",
+            }
+        )
+
+
+def test_metadata_policy_rejects_string_category_key():
+    with pytest.raises(
+        ToolPolicyConfigurationError,
+        match="category key must be a ToolCategory",
+    ):
+        MetadataToolPolicy(
+            category_decisions={
+                "compute": ToolPolicyDecision.ALLOW,
+            }
+        )
+
+
+def test_metadata_policy_rejects_string_category_decision():
+    with pytest.raises(
+        ToolPolicyConfigurationError,
+        match="must be a ToolPolicyDecision",
+    ):
+        MetadataToolPolicy(
+            category_decisions={
+                ToolCategory.COMPUTE: "allow",
+            }
+        )
+
+
+def test_metadata_policy_rejects_string_risk_key():
+    with pytest.raises(
+        ToolPolicyConfigurationError,
+        match="risk key must be a ToolRiskLevel",
+    ):
+        MetadataToolPolicy(
+            risk_decisions={
+                "high": ToolPolicyDecision.DENY,
+            }
+        )
+
+
+def test_metadata_policy_rejects_string_risk_decision():
+    with pytest.raises(
+        ToolPolicyConfigurationError,
+        match="must be a ToolPolicyDecision",
+    ):
+        MetadataToolPolicy(
+            risk_decisions={
+                ToolRiskLevel.HIGH: "deny",
+            }
+        )
