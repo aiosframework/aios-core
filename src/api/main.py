@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
@@ -25,6 +27,7 @@ from src.core.models import (
 )
 from src.core.settings import settings
 from src.llm.router import model_router
+from src.security.base import Principal
 from src.tools.runtime import tool_registry
 
 app = FastAPI(
@@ -114,11 +117,14 @@ def tools():
 @app.post(
     "/agents/{agent_name}/run",
     response_model=AgentRunResponse,
-    dependencies=[Depends(authenticated_principal)],
 )
 def run_agent(
     agent_name: str,
     request: AgentRunRequest,
+    principal: Annotated[
+        Principal,
+        Depends(authenticated_principal),
+    ],
 ):
     try:
         return engine.run_agent(
@@ -126,6 +132,7 @@ def run_agent(
             request.message,
             session_id=request.session_id,
             context=request.context,
+            principal=principal,
         )
     except AIEngineInputError as exc:
         raise HTTPException(

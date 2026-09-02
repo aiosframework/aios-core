@@ -299,6 +299,7 @@ def test_run_agent(monkeypatch):
         message: str,
         session_id: str | None = None,
         context=None,
+        principal=None,
     ):
         calls.append(
             (
@@ -362,6 +363,7 @@ def test_run_agent_maps_input_error_to_400(
         message: str,
         session_id: str | None = None,
         context=None,
+        principal=None,
     ):
         raise AIEngineInputError(
             f"agent not registered: {agent_name}"
@@ -394,6 +396,7 @@ def test_run_agent_maps_execution_error_to_502(
         message: str,
         session_id: str | None = None,
         context=None,
+        principal=None,
     ):
         raise AIEngineError(
             "agent execution failed"
@@ -458,6 +461,7 @@ def test_run_agent_approval_required_maps_to_409(
         message: str,
         session_id: str | None = None,
         context=None,
+        principal=None,
     ):
         raise AIEngineApprovalRequiredError(
             "Tool execution requires approval."
@@ -495,6 +499,7 @@ def test_run_agent_authorization_denial_maps_to_403(
         message: str,
         session_id: str | None = None,
         context=None,
+        principal=None,
     ):
         raise AIEngineAuthorizationError(
             "Tool execution is not authorized."
