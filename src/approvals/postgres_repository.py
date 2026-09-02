@@ -6,6 +6,8 @@ import psycopg
 from psycopg.rows import dict_row
 
 from src.approvals.base import (
+    ApprovalAuditRecord,
+    ApprovalAuditStatus,
     ApprovalConsumptionError,
     ApprovalDecisionError,
     ApprovalRecord,
@@ -154,6 +156,79 @@ class PostgresApprovalRepository:
             decided_at,
             consumed_at
         """
+
+    @staticmethod
+    def _to_audit_record(
+        row: Mapping[str, Any],
+    ) -> ApprovalAuditRecord:
+        return ApprovalAuditRecord(
+            approval_id=str(row["approval_id"]),
+            requester_subject=str(row["requester_subject"]),
+            tool_name=str(row["tool_name"]),
+            session_id=(None if row.get("session_id") is None else str(row["session_id"])),
+            status=ApprovalAuditStatus(str(row["effective_status"])),
+            decided_by_subject=(
+                None if row.get("decided_by_subject") is None else str(row["decided_by_subject"])
+            ),
+            created_at=row["created_at"],
+            expires_at=row["expires_at"],
+            decided_at=row.get("decided_at"),
+            consumed_at=row.get("consumed_at"),
+        )
+
+    def list_recent(
+        self,
+        *,
+        limit: int = 50,
+    ) -> list[ApprovalAuditRecord]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 200:
+            raise ApprovalValidationError("limit must be between 1 and 200.")
+
+        query = """
+            SELECT
+                approval_id,
+                requester_subject,
+                tool_name,
+                session_id,
+                CASE
+                    WHEN status IN (
+                        'pending',
+                        'approved'
+                    )
+                    AND expires_at
+                        <= CURRENT_TIMESTAMP
+                    THEN 'expired'
+                    ELSE status
+                END AS effective_status,
+                decided_by_subject,
+                created_at,
+                expires_at,
+                decided_at,
+                consumed_at
+            FROM aios_tool_approvals
+            ORDER BY
+                created_at DESC,
+                approval_id DESC
+            LIMIT %s
+        """
+
+        try:
+            with (
+                psycopg.connect(**self._connection_kwargs) as connection,
+                connection.cursor(row_factory=dict_row) as cursor,
+            ):
+                cursor.execute(
+                    query,
+                    (limit,),
+                )
+
+                rows = cursor.fetchall()
+        except psycopg.Error as exc:
+            raise ApprovalRepositoryError(
+                "PostgreSQL approval repository operation failed."
+            ) from exc
+
+        return [self._to_audit_record(row) for row in rows]
 
     def create(
         self,

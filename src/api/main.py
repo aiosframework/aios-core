@@ -7,6 +7,7 @@ from src.agents.runtime import agent_registry
 from src.api.dependencies import (
     agent_principal,
     approval_principal,
+    approval_read_principal,
     chat_principal,
     inventory_principal,
     session_delete_principal,
@@ -30,6 +31,7 @@ from src.core.models import (
     AgentRunRequest,
     AgentRunResponse,
     AgentsResponse,
+    ApprovalsResponse,
     ChatRequest,
     ChatResponse,
     HealthResponse,
@@ -332,4 +334,47 @@ def reject_tool_execution(
     return {
         "approval_id": (approval.approval_id),
         "status": approval.status.value,
+    }
+
+
+@app.get(
+    "/approvals",
+    response_model=ApprovalsResponse,
+)
+def list_approvals(
+    principal: Annotated[
+        Principal,
+        Depends(approval_read_principal),
+    ],
+    limit: int = 50,
+):
+    try:
+        approvals = approval_repository.list_recent(limit=limit)
+    except ApprovalValidationError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=("Invalid approval query."),
+        ) from exc
+    except ApprovalRepositoryError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=("Approval service is unavailable."),
+        ) from exc
+
+    return {
+        "approvals": [
+            {
+                "approval_id": (approval.approval_id),
+                "requester_subject": (approval.requester_subject),
+                "tool_name": (approval.tool_name),
+                "session_id": (approval.session_id),
+                "status": (approval.status.value),
+                "decided_by_subject": (approval.decided_by_subject),
+                "created_at": (approval.created_at),
+                "expires_at": (approval.expires_at),
+                "decided_at": (approval.decided_at),
+                "consumed_at": (approval.consumed_at),
+            }
+            for approval in approvals
+        ]
     }

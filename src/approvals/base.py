@@ -120,3 +120,25 @@ def fingerprint_tool_arguments(
         raise ApprovalValidationError("tool arguments could not be canonicalized.") from exc
 
     return sha256(encoded).hexdigest()
+
+
+class ApprovalAuditStatus(str, Enum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CONSUMED = "consumed"
+    EXPIRED = "expired"
+
+
+@dataclass(frozen=True)
+class ApprovalAuditRecord:
+    approval_id: str
+    requester_subject: str
+    tool_name: str
+    session_id: str | None
+    status: ApprovalAuditStatus
+    decided_by_subject: str | None
+    created_at: datetime
+    expires_at: datetime
+    decided_at: datetime | None
+    consumed_at: datetime | None
