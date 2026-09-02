@@ -1,4 +1,3 @@
-from enum import Enum
 from typing import Annotated
 
 from fastapi import (
@@ -11,6 +10,10 @@ from fastapi.security import (
     HTTPBearer,
 )
 
+from src.security.authorization import (
+    Capability,
+    principal_has_capability,
+)
 from src.security.base import (
     AuthenticationError,
     Principal,
@@ -57,48 +60,8 @@ def authenticated_principal(
         ) from exc
 
 
-class APICapability(str, Enum):
-    INVENTORY_READ = "inventory.read"
-    CHAT_EXECUTE = "chat.execute"
-    AGENT_EXECUTE = "agent.execute"
-    SESSION_READ = "session.read"
-    SESSION_DELETE = "session.delete"
-
-
-API_ROLE_CAPABILITIES: dict[
-    str,
-    frozenset[APICapability],
-] = {
-    "operator": frozenset(
-        {
-            APICapability.INVENTORY_READ,
-            APICapability.CHAT_EXECUTE,
-            APICapability.AGENT_EXECUTE,
-            APICapability.SESSION_READ,
-            APICapability.SESSION_DELETE,
-        }
-    ),
-}
-
-
-def principal_has_api_capability(
-    principal: Principal,
-    capability: APICapability,
-) -> bool:
-    for role in principal.roles:
-        capabilities = API_ROLE_CAPABILITIES.get(
-            role.strip().lower(),
-            frozenset(),
-        )
-
-        if capability in capabilities:
-            return True
-
-    return False
-
-
 def require_api_capability(
-    capability: APICapability,
+    capability: Capability,
 ):
     def required_principal(
         principal: Annotated[
@@ -106,7 +69,7 @@ def require_api_capability(
             Depends(authenticated_principal),
         ],
     ) -> Principal:
-        if not principal_has_api_capability(
+        if not principal_has_capability(
             principal,
             capability,
         ):
@@ -120,12 +83,12 @@ def require_api_capability(
     return required_principal
 
 
-inventory_principal = require_api_capability(APICapability.INVENTORY_READ)
+inventory_principal = require_api_capability(Capability.INVENTORY_READ)
 
-chat_principal = require_api_capability(APICapability.CHAT_EXECUTE)
+chat_principal = require_api_capability(Capability.CHAT_EXECUTE)
 
-agent_principal = require_api_capability(APICapability.AGENT_EXECUTE)
+agent_principal = require_api_capability(Capability.AGENT_EXECUTE)
 
-session_read_principal = require_api_capability(APICapability.SESSION_READ)
+session_read_principal = require_api_capability(Capability.SESSION_READ)
 
-session_delete_principal = require_api_capability(APICapability.SESSION_DELETE)
+session_delete_principal = require_api_capability(Capability.SESSION_DELETE)

@@ -1,3 +1,6 @@
+from src.security.authorization import (
+    Capability,
+)
 from src.tools.calculator import CalculatorTool
 from src.tools.observability import (
     LoggingToolExecutionObserver,
@@ -5,7 +8,6 @@ from src.tools.observability import (
 from src.tools.policy import (
     MetadataToolPolicy,
     RoleCapabilityToolPolicy,
-    ToolCapability,
     ToolPolicyDecision,
 )
 from src.tools.registry import ToolRegistry
@@ -25,13 +27,7 @@ tool_policy = RoleCapabilityToolPolicy(
             "calculator": (ToolPolicyDecision.ALLOW),
         }
     ),
-    role_capabilities={
-        "operator": frozenset(
-            {
-                ToolCapability.EXECUTE,
-            }
-        ),
-    },
+    required_capability=(Capability.TOOL_EXECUTE),
 )
 
 

@@ -1,5 +1,9 @@
 import pytest
 
+from src.security.authorization import (
+    Capability,
+    principal_has_capability,
+)
 from src.security.base import Principal
 from src.tools.base import (
     ToolCategory,
@@ -35,6 +39,16 @@ def test_runtime_requires_tool_execute_capability():
     assert isinstance(
         tool_policy,
         RoleCapabilityToolPolicy,
+    )
+
+    assert principal_has_capability(
+        OPERATOR,
+        Capability.TOOL_EXECUTE,
+    )
+
+    assert not principal_has_capability(
+        VIEWER,
+        Capability.TOOL_EXECUTE,
     )
 
     missing = tool_policy.evaluate(

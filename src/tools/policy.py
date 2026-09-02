@@ -2,15 +2,15 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
 
+from src.security.authorization import (
+    Capability,
+    principal_has_capability,
+)
 from src.security.base import Principal
 from src.tools.base import (
     ToolCategory,
     ToolRiskLevel,
 )
-
-
-class ToolCapability(str, Enum):
-    EXECUTE = "tool.execute"
 
 
 class ToolPolicyDecision(str, Enum):
@@ -250,58 +250,16 @@ class RoleCapabilityToolPolicy:
         self,
         policy: ToolPolicy,
         *,
-        role_capabilities: dict[
-            str,
-            frozenset[ToolCapability],
-        ],
+        required_capability: Capability,
     ):
+        if not isinstance(
+            required_capability,
+            Capability,
+        ):
+            raise ToolPolicyConfigurationError("required capability must be a Capability.")
+
         self._policy = policy
-        self._role_capabilities = self._validate_role_capabilities(role_capabilities)
-
-    @staticmethod
-    def _validate_role_capabilities(
-        role_capabilities: dict[
-            str,
-            frozenset[ToolCapability],
-        ],
-    ) -> dict[
-        str,
-        frozenset[ToolCapability],
-    ]:
-        normalized = {}
-
-        for role, capabilities in role_capabilities.items():
-            if not isinstance(role, str) or not role.strip():
-                raise ToolPolicyConfigurationError("tool policy role must be a non-empty string.")
-
-            normalized_role = role.strip().lower()
-
-            if normalized_role in normalized:
-                raise ToolPolicyConfigurationError(
-                    f"Duplicate normalized tool policy role: {normalized_role}"
-                )
-
-            try:
-                normalized_capabilities = frozenset(capabilities)
-            except TypeError as exc:
-                raise ToolPolicyConfigurationError(
-                    "tool policy capabilities must be iterable."
-                ) from exc
-
-            if any(
-                not isinstance(
-                    capability,
-                    ToolCapability,
-                )
-                for capability in normalized_capabilities
-            ):
-                raise ToolPolicyConfigurationError(
-                    "tool policy capabilities must be ToolCapability values."
-                )
-
-            normalized[normalized_role] = normalized_capabilities
-
-        return normalized
+        self._required_capability = required_capability
 
     def evaluate(
         self,
@@ -309,23 +267,10 @@ class RoleCapabilityToolPolicy:
     ) -> ToolPolicyResult:
         principal = tool.principal
 
-        if principal is None:
-            return _result_for_decision(
-                ToolPolicyDecision.DENY,
-                (ToolPolicyDecisionSource.CAPABILITY),
-            )
-
-        granted = set()
-
-        for role in principal.roles:
-            granted.update(
-                self._role_capabilities.get(
-                    role.strip().lower(),
-                    frozenset(),
-                )
-            )
-
-        if ToolCapability.EXECUTE not in granted:
+        if principal is None or not principal_has_capability(
+            principal,
+            self._required_capability,
+        ):
             return _result_for_decision(
                 ToolPolicyDecision.DENY,
                 (ToolPolicyDecisionSource.CAPABILITY),

@@ -2,6 +2,7 @@ from typing import ClassVar
 
 import pytest
 
+from src.security.authorization import Capability
 from src.security.base import Principal
 from src.tools.base import (
     ToolCategory,
@@ -13,7 +14,6 @@ from src.tools.base import (
 from src.tools.policy import (
     MetadataToolPolicy,
     RoleCapabilityToolPolicy,
-    ToolCapability,
     ToolPolicyDecision,
     ToolPolicyDecisionSource,
     ToolPolicyInput,
@@ -441,13 +441,7 @@ def test_context_cannot_grant_tool_execute_capability():
         registry,
         policy=RoleCapabilityToolPolicy(
             allow_policy("calculator"),
-            role_capabilities={
-                "operator": frozenset(
-                    {
-                        ToolCapability.EXECUTE,
-                    }
-                ),
-            },
+            required_capability=(Capability.TOOL_EXECUTE),
         ),
     )
 
@@ -484,13 +478,7 @@ def test_trusted_operator_can_pass_capability_gate():
         registry,
         policy=RoleCapabilityToolPolicy(
             allow_policy("calculator"),
-            role_capabilities={
-                "operator": frozenset(
-                    {
-                        ToolCapability.EXECUTE,
-                    }
-                ),
-            },
+            required_capability=(Capability.TOOL_EXECUTE),
         ),
     )
 

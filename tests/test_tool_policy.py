@@ -1,5 +1,6 @@
 import pytest
 
+from src.security.authorization import Capability
 from src.security.base import Principal
 from src.tools.base import (
     ToolCategory,
@@ -9,7 +10,6 @@ from src.tools.policy import (
     DenyAllToolPolicy,
     MetadataToolPolicy,
     RoleCapabilityToolPolicy,
-    ToolCapability,
     ToolPolicyConfigurationError,
     ToolPolicyDecision,
     ToolPolicyDecisionSource,
@@ -278,19 +278,17 @@ def test_deny_all_reports_default_decision_source():
     assert result.source is ToolPolicyDecisionSource.DEFAULT
 
 
-def test_role_capability_policy_requires_principal():
-    policy = RoleCapabilityToolPolicy(
-        MetadataToolPolicy(tool_decisions={"calculator": (ToolPolicyDecision.ALLOW)}),
-        role_capabilities={
-            "operator": frozenset(
-                {
-                    ToolCapability.EXECUTE,
-                }
-            ),
-        },
+def _capability_policy(
+    inner=None,
+):
+    return RoleCapabilityToolPolicy(
+        inner or MetadataToolPolicy(tool_decisions={"calculator": (ToolPolicyDecision.ALLOW)}),
+        required_capability=(Capability.TOOL_EXECUTE),
     )
 
-    result = policy.evaluate(
+
+def test_role_capability_policy_requires_principal():
+    result = _capability_policy().evaluate(
         ToolPolicyInput(
             name="calculator",
             category=ToolCategory.COMPUTE,
@@ -304,18 +302,7 @@ def test_role_capability_policy_requires_principal():
 
 
 def test_role_capability_policy_denies_unprivileged_role():
-    policy = RoleCapabilityToolPolicy(
-        MetadataToolPolicy(tool_decisions={"calculator": (ToolPolicyDecision.ALLOW)}),
-        role_capabilities={
-            "operator": frozenset(
-                {
-                    ToolCapability.EXECUTE,
-                }
-            ),
-        },
-    )
-
-    result = policy.evaluate(
+    result = _capability_policy().evaluate(
         ToolPolicyInput(
             name="calculator",
             category=ToolCategory.COMPUTE,
@@ -333,18 +320,7 @@ def test_role_capability_policy_denies_unprivileged_role():
 
 
 def test_role_capability_policy_delegates_for_operator():
-    policy = RoleCapabilityToolPolicy(
-        MetadataToolPolicy(tool_decisions={"calculator": (ToolPolicyDecision.ALLOW)}),
-        role_capabilities={
-            "operator": frozenset(
-                {
-                    ToolCapability.EXECUTE,
-                }
-            ),
-        },
-    )
-
-    result = policy.evaluate(
+    result = _capability_policy().evaluate(
         ToolPolicyInput(
             name="calculator",
             category=ToolCategory.COMPUTE,
@@ -362,18 +338,7 @@ def test_role_capability_policy_delegates_for_operator():
 
 
 def test_role_capability_does_not_override_metadata_deny():
-    policy = RoleCapabilityToolPolicy(
-        MetadataToolPolicy(tool_decisions={"calculator": (ToolPolicyDecision.ALLOW)}),
-        role_capabilities={
-            "operator": frozenset(
-                {
-                    ToolCapability.EXECUTE,
-                }
-            ),
-        },
-    )
-
-    result = policy.evaluate(
+    result = _capability_policy().evaluate(
         ToolPolicyInput(
             name="filesystem",
             category=ToolCategory.FILESYSTEM,

@@ -3,13 +3,15 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from src.api.dependencies import (
-    API_ROLE_CAPABILITIES,
-    APICapability,
     authenticated_principal,
-    principal_has_api_capability,
     require_api_capability,
 )
 from src.api.main import app, engine
+from src.security.authorization import (
+    ROLE_CAPABILITIES,
+    Capability,
+    principal_has_capability,
+)
 from src.security.base import Principal
 
 OPERATOR = Principal(
@@ -19,8 +21,16 @@ OPERATOR = Principal(
 
 
 def test_operator_has_all_api_capabilities():
-    for capability in APICapability:
-        assert principal_has_api_capability(
+    api_capabilities = {
+        Capability.INVENTORY_READ,
+        Capability.CHAT_EXECUTE,
+        Capability.AGENT_EXECUTE,
+        Capability.SESSION_READ,
+        Capability.SESSION_DELETE,
+    }
+
+    for capability in api_capabilities:
+        assert principal_has_capability(
             OPERATOR,
             capability,
         )
@@ -35,18 +45,18 @@ def test_capability_dependency_does_not_cross_authorize(
     )
 
     monkeypatch.setitem(
-        API_ROLE_CAPABILITIES,
+        ROLE_CAPABILITIES,
         "chat-runner",
         frozenset(
             {
-                APICapability.CHAT_EXECUTE,
+                Capability.CHAT_EXECUTE,
             }
         ),
     )
 
-    chat_dependency = require_api_capability(APICapability.CHAT_EXECUTE)
+    chat_dependency = require_api_capability(Capability.CHAT_EXECUTE)
 
-    agent_dependency = require_api_capability(APICapability.AGENT_EXECUTE)
+    agent_dependency = require_api_capability(Capability.AGENT_EXECUTE)
 
     assert chat_dependency(chat_runner) == chat_runner
 
