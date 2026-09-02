@@ -20,6 +20,7 @@ from src.llm.router import ModelRoutingError, model_router
 from src.memory.runtime import memory_store
 from src.security.base import Principal
 from src.sessions.conversation_service import (
+    ConversationOwnershipError,
     ConversationService,
     ConversationServiceError,
 )
@@ -33,15 +34,11 @@ class AIEngineError(RuntimeError):
     pass
 
 
-class AIEngineApprovalRequiredError(
-    AIEngineError
-):
+class AIEngineApprovalRequiredError(AIEngineError):
     pass
 
 
-class AIEngineAuthorizationError(
-    AIEngineError
-):
+class AIEngineAuthorizationError(AIEngineError):
     pass
 
 
@@ -54,9 +51,7 @@ class AIEngineDependencyError(RuntimeError):
 
 
 def _build_agent_service() -> AgentService:
-    return AgentService(
-        registry=agent_registry
-    )
+    return AgentService(registry=agent_registry)
 
 
 def _build_conversation_service() -> ConversationService:
@@ -71,14 +66,17 @@ def _build_conversation_service() -> ConversationService:
 class AIEngine:
     def _postgres_ready(self) -> bool:
         try:
-            with psycopg.connect(
-                host=settings.POSTGRES_HOST,
-                port=settings.POSTGRES_PORT,
-                dbname=settings.POSTGRES_DB,
-                user=settings.POSTGRES_USER,
-                password=settings.POSTGRES_PASSWORD,
-                connect_timeout=2,
-            ) as connection, connection.cursor() as cursor:
+            with (
+                psycopg.connect(
+                    host=settings.POSTGRES_HOST,
+                    port=settings.POSTGRES_PORT,
+                    dbname=settings.POSTGRES_DB,
+                    user=settings.POSTGRES_USER,
+                    password=settings.POSTGRES_PASSWORD,
+                    connect_timeout=2,
+                ) as connection,
+                connection.cursor() as cursor,
+            ):
                 cursor.execute("SELECT 1")
                 return cursor.fetchone() == (1,)
         except Exception:  # noqa: BLE001
@@ -123,11 +121,7 @@ class AIEngine:
             "engine": "online",
             "agents": agent_registry.count,
             "memory": "ready" if memory_ready else "unavailable",
-            "llm": (
-                "gateway_ready"
-                if llm_gateway.is_ready()
-                else "unavailable"
-            ),
+            "llm": ("gateway_ready" if llm_gateway.is_ready() else "unavailable"),
         }
 
     def chat(
@@ -135,37 +129,34 @@ class AIEngine:
         message: str,
         profile: str = "free",
         session_id: str | None = None,
+        principal: Principal | None = None,
     ) -> dict[str, str]:
-        selected_session_id = (
-            str(uuid4())
-            if session_id is None
-            else session_id.strip()
-        )
+        selected_session_id = str(uuid4()) if session_id is None else session_id.strip()
 
         if not selected_session_id:
-            raise AIEngineInputError(
-                "session_id must not be empty."
-            )
+            raise AIEngineInputError("session_id must not be empty.")
 
         try:
             model = model_router.select(profile)
         except ModelRoutingError as exc:
-            raise AIEngineInputError(
-                str(exc)
-            ) from exc
+            raise AIEngineInputError(str(exc)) from exc
 
-        conversation_service = (
-            _build_conversation_service()
-        )
+        conversation_service = _build_conversation_service()
+
+        owner_subject = None if principal is None else principal.subject
 
         try:
-            history = conversation_service.load_history(
-                selected_session_id
-            )
+            if owner_subject is None:
+                history = conversation_service.load_history(selected_session_id)
+            else:
+                history = conversation_service.load_history(
+                    selected_session_id,
+                    owner_subject=owner_subject,
+                )
+        except ConversationOwnershipError as exc:
+            raise AIEngineAuthorizationError(str(exc)) from exc
         except ConversationServiceError as exc:
-            raise AIEngineDependencyError(
-                str(exc)
-            ) from exc
+            raise AIEngineDependencyError(str(exc)) from exc
 
         messages = [
             {
@@ -188,22 +179,30 @@ class AIEngine:
                 model=model,
             )
         except LLMGatewayError as exc:
-            raise AIEngineError(
-                str(exc)
-            ) from exc
+            raise AIEngineError(str(exc)) from exc
 
         try:
-            conversation_service.persist_turn(
-                session_id=selected_session_id,
-                profile=profile,
-                user_content=message,
-                assistant_content=result["response"],
-                history=history,
-            )
+            if owner_subject is None:
+                conversation_service.persist_turn(
+                    session_id=selected_session_id,
+                    profile=profile,
+                    user_content=message,
+                    assistant_content=(result["response"]),
+                    history=history,
+                )
+            else:
+                conversation_service.persist_turn(
+                    session_id=selected_session_id,
+                    profile=profile,
+                    user_content=message,
+                    assistant_content=(result["response"]),
+                    history=history,
+                    owner_subject=owner_subject,
+                )
+        except ConversationOwnershipError as exc:
+            raise AIEngineAuthorizationError(str(exc)) from exc
         except ConversationServiceError as exc:
-            raise AIEngineDependencyError(
-                str(exc)
-            ) from exc
+            raise AIEngineDependencyError(str(exc)) from exc
 
         return {
             "session_id": selected_session_id,
@@ -221,19 +220,13 @@ class AIEngine:
         normalized_agent_name = agent_name.strip()
 
         if not normalized_agent_name:
-            raise AIEngineInputError(
-                "agent_name must not be empty."
-            )
+            raise AIEngineInputError("agent_name must not be empty.")
 
         request = AgentRequest(
             message=message,
             session_id=session_id,
             principal=principal,
-            context=(
-                {}
-                if context is None
-                else context
-            ),
+            context=({} if context is None else context),
         )
 
         try:
@@ -242,50 +235,43 @@ class AIEngine:
                 request,
             )
         except AgentNotFoundError as exc:
-            raise AIEngineInputError(
-                str(exc)
-            ) from exc
+            raise AIEngineInputError(str(exc)) from exc
         except AgentApprovalRequiredServiceError as exc:
-            raise AIEngineApprovalRequiredError(
-                str(exc)
-            ) from exc
+            raise AIEngineApprovalRequiredError(str(exc)) from exc
         except AgentAuthorizationServiceError as exc:
-            raise AIEngineAuthorizationError(
-                str(exc)
-            ) from exc
+            raise AIEngineAuthorizationError(str(exc)) from exc
         except AgentExecutionError as exc:
-            raise AIEngineError(
-                str(exc)
-            ) from exc
+            raise AIEngineError(str(exc)) from exc
 
         return {
             "response": result.response,
             "metadata": dict(result.metadata),
         }
 
-
     def get_session_messages(
         self,
         session_id: str,
+        principal: Principal | None = None,
     ) -> list[dict[str, str]]:
         normalized_session_id = session_id.strip()
 
         if not normalized_session_id:
-            raise AIEngineInputError(
-                "session_id must not be empty."
-            )
+            raise AIEngineInputError("session_id must not be empty.")
+
+        owner_subject = None if principal is None else principal.subject
 
         try:
-            messages = (
-                _build_conversation_service()
-                .get_messages(
-                    normalized_session_id
+            if owner_subject is None:
+                messages = _build_conversation_service().get_messages(normalized_session_id)
+            else:
+                messages = _build_conversation_service().get_messages(
+                    normalized_session_id,
+                    owner_subject=owner_subject,
                 )
-            )
+        except ConversationOwnershipError as exc:
+            raise AIEngineAuthorizationError(str(exc)) from exc
         except ConversationServiceError as exc:
-            raise AIEngineDependencyError(
-                str(exc)
-            ) from exc
+            raise AIEngineDependencyError(str(exc)) from exc
 
         return [
             {
@@ -298,22 +284,27 @@ class AIEngine:
     def clear_session(
         self,
         session_id: str,
+        principal: Principal | None = None,
     ) -> None:
         normalized_session_id = session_id.strip()
 
         if not normalized_session_id:
-            raise AIEngineInputError(
-                "session_id must not be empty."
-            )
+            raise AIEngineInputError("session_id must not be empty.")
+
+        owner_subject = None if principal is None else principal.subject
 
         try:
-            _build_conversation_service().clear_session(
-                normalized_session_id
-            )
+            if owner_subject is None:
+                _build_conversation_service().clear_session(normalized_session_id)
+            else:
+                _build_conversation_service().clear_session(
+                    normalized_session_id,
+                    owner_subject=owner_subject,
+                )
+        except ConversationOwnershipError as exc:
+            raise AIEngineAuthorizationError(str(exc)) from exc
         except ConversationServiceError as exc:
-            raise AIEngineDependencyError(
-                str(exc)
-            ) from exc
+            raise AIEngineDependencyError(str(exc)) from exc
 
 
 engine = AIEngine()

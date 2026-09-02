@@ -12,14 +12,10 @@ client = TestClient(app)
 
 
 def _authenticated_test_principal():
-    return Principal(
-        subject="test-operator"
-    )
+    return Principal(subject="test-operator")
 
 
-app.dependency_overrides[
-    authenticated_principal
-] = _authenticated_test_principal
+app.dependency_overrides[authenticated_principal] = _authenticated_test_principal
 
 
 def test_root():
@@ -57,6 +53,7 @@ def test_chat(monkeypatch):
         message: str,
         profile: str = "free",
         session_id: str | None = None,
+        principal=None,
     ):
         return {
             "session_id": session_id or "generated-session",
@@ -93,6 +90,7 @@ def test_chat_maps_engine_error_to_502(monkeypatch):
         _: str,
         profile: str = "free",
         session_id: str | None = None,
+        principal=None,
     ):
         raise AIEngineError("test upstream failure")
 
@@ -112,6 +110,7 @@ def test_chat_accepts_profile(monkeypatch):
         message: str,
         profile: str = "free",
         session_id: str | None = None,
+        principal=None,
     ):
         return {
             "session_id": session_id or "generated-session",
@@ -138,6 +137,7 @@ def test_chat_accepts_session_id(monkeypatch):
         message: str,
         profile: str = "free",
         session_id: str | None = None,
+        principal=None,
     ):
         return {
             "session_id": session_id or "generated-session",
@@ -164,10 +164,9 @@ def test_chat_rejects_unknown_profile(monkeypatch):
         message: str,
         profile: str = "free",
         session_id: str | None = None,
+        principal=None,
     ):
-        raise AIEngineInputError(
-            f"Unknown model profile: {profile}"
-        )
+        raise AIEngineInputError(f"Unknown model profile: {profile}")
 
     monkeypatch.setattr(engine, "chat", fail_routing)
 
@@ -205,7 +204,7 @@ def test_get_session_messages(monkeypatch):
     monkeypatch.setattr(
         engine,
         "get_session_messages",
-        lambda session_id: [
+        lambda session_id, principal=None: [
             {
                 "role": "user",
                 "content": f"hello from {session_id}",
@@ -213,9 +212,7 @@ def test_get_session_messages(monkeypatch):
         ],
     )
 
-    response = client.get(
-        "/sessions/session-123/messages"
-    )
+    response = client.get("/sessions/session-123/messages")
 
     assert response.status_code == 200
     assert response.json() == {
@@ -232,7 +229,7 @@ def test_get_session_messages(monkeypatch):
 def test_clear_session(monkeypatch):
     cleared = []
 
-    def fake_clear(session_id: str):
+    def fake_clear(session_id: str, principal=None):
         cleared.append(session_id)
 
     monkeypatch.setattr(
@@ -241,9 +238,7 @@ def test_clear_session(monkeypatch):
         fake_clear,
     )
 
-    response = client.delete(
-        "/sessions/session-123"
-    )
+    response = client.delete("/sessions/session-123")
 
     assert response.status_code == 200
     assert response.json() == {
@@ -261,10 +256,9 @@ def test_memory_dependency_error_maps_to_503(monkeypatch):
         message: str,
         profile: str = "free",
         session_id: str | None = None,
+        principal=None,
     ):
-        raise AIEngineDependencyError(
-            "Redis memory store is unavailable."
-        )
+        raise AIEngineDependencyError("Redis memory store is unavailable.")
 
     monkeypatch.setattr(engine, "chat", fail_chat)
 
@@ -274,9 +268,7 @@ def test_memory_dependency_error_maps_to_503(monkeypatch):
     )
 
     assert response.status_code == 503
-    assert response.json() == {
-        "detail": "Redis memory store is unavailable."
-    }
+    assert response.json() == {"detail": "Redis memory store is unavailable."}
 
 
 def test_agents_lists_registered_agents():
@@ -365,9 +357,7 @@ def test_run_agent_maps_input_error_to_400(
         context=None,
         principal=None,
     ):
-        raise AIEngineInputError(
-            f"agent not registered: {agent_name}"
-        )
+        raise AIEngineInputError(f"agent not registered: {agent_name}")
 
     monkeypatch.setattr(
         engine,
@@ -383,9 +373,7 @@ def test_run_agent_maps_input_error_to_400(
     )
 
     assert response.status_code == 400
-    assert response.json() == {
-        "detail": "agent not registered: missing"
-    }
+    assert response.json() == {"detail": "agent not registered: missing"}
 
 
 def test_run_agent_maps_execution_error_to_502(
@@ -398,9 +386,7 @@ def test_run_agent_maps_execution_error_to_502(
         context=None,
         principal=None,
     ):
-        raise AIEngineError(
-            "agent execution failed"
-        )
+        raise AIEngineError("agent execution failed")
 
     monkeypatch.setattr(
         engine,
@@ -416,9 +402,7 @@ def test_run_agent_maps_execution_error_to_502(
     )
 
     assert response.status_code == 502
-    assert response.json() == {
-        "detail": "agent execution failed"
-    }
+    assert response.json() == {"detail": "agent execution failed"}
 
 
 def test_run_agent_rejects_empty_message():
@@ -440,10 +424,7 @@ def test_tools_lists_registered_tools():
         "tools": [
             {
                 "name": "calculator",
-                "description": (
-                    "Performs basic arithmetic "
-                    "operations on two numbers."
-                ),
+                "description": ("Performs basic arithmetic operations on two numbers."),
             }
         ]
     }
@@ -463,9 +444,7 @@ def test_run_agent_approval_required_maps_to_409(
         context=None,
         principal=None,
     ):
-        raise AIEngineApprovalRequiredError(
-            "Tool execution requires approval."
-        )
+        raise AIEngineApprovalRequiredError("Tool execution requires approval.")
 
     monkeypatch.setattr(
         engine,
@@ -481,11 +460,8 @@ def test_run_agent_approval_required_maps_to_409(
     )
 
     assert response.status_code == 409
-    assert response.json() == {
-        "detail": (
-            "Tool execution requires approval."
-        )
-    }
+    assert response.json() == {"detail": ("Tool execution requires approval.")}
+
 
 def test_run_agent_authorization_denial_maps_to_403(
     monkeypatch,
@@ -501,9 +477,7 @@ def test_run_agent_authorization_denial_maps_to_403(
         context=None,
         principal=None,
     ):
-        raise AIEngineAuthorizationError(
-            "Tool execution is not authorized."
-        )
+        raise AIEngineAuthorizationError("Tool execution is not authorized.")
 
     monkeypatch.setattr(
         engine,
@@ -519,11 +493,7 @@ def test_run_agent_authorization_denial_maps_to_403(
     )
 
     assert response.status_code == 403
-    assert response.json() == {
-        "detail": (
-            "Tool execution is not authorized."
-        )
-    }
+    assert response.json() == {"detail": ("Tool execution is not authorized.")}
 
 
 @pytest.fixture
@@ -538,9 +508,7 @@ def production_auth_boundary(
     monkeypatch.setattr(
         settings,
         "API_AUTH_TOKEN",
-        SecretStr(
-            "synthetic-route-token"
-        ),
+        SecretStr("synthetic-route-token"),
     )
     monkeypatch.setattr(
         settings,
@@ -557,9 +525,7 @@ def production_auth_boundary(
         yield
     finally:
         if override is not None:
-            app.dependency_overrides[
-                authenticated_principal
-            ] = override
+            app.dependency_overrides[authenticated_principal] = override
 
 
 def test_root_and_health_remain_public(
@@ -578,9 +544,7 @@ def test_root_and_health_remain_public(
     )
 
     root_response = client.get("/")
-    health_response = client.get(
-        "/health"
-    )
+    health_response = client.get("/health")
 
     assert root_response.status_code == 200
     assert health_response.status_code == 200
@@ -647,15 +611,8 @@ def test_operational_routes_require_authentication(
     )
 
     assert response.status_code == 401
-    assert response.json() == {
-        "detail": "Authentication failed."
-    }
-    assert (
-        response.headers[
-            "www-authenticate"
-        ]
-        == "Bearer"
-    )
+    assert response.json() == {"detail": "Authentication failed."}
+    assert response.headers["www-authenticate"] == "Bearer"
 
 
 def test_operational_route_accepts_valid_bearer(
@@ -663,11 +620,7 @@ def test_operational_route_accepts_valid_bearer(
 ):
     response = client.get(
         "/agents",
-        headers={
-            "Authorization": (
-                "Bearer synthetic-route-token"
-            )
-        },
+        headers={"Authorization": ("Bearer synthetic-route-token")},
     )
 
     assert response.status_code == 200
@@ -685,21 +638,10 @@ def test_operational_route_fails_closed_when_auth_unconfigured(
 
     response = client.get(
         "/agents",
-        headers={
-            "Authorization": (
-                "Bearer synthetic-route-token"
-            )
-        },
+        headers={"Authorization": ("Bearer synthetic-route-token")},
     )
 
     assert response.status_code == 503
-    assert response.json() == {
-        "detail": (
-            "Authentication unavailable."
-        )
-    }
+    assert response.json() == {"detail": ("Authentication unavailable.")}
 
-    assert (
-        "synthetic-route-token"
-        not in response.text
-    )
+    assert "synthetic-route-token" not in response.text

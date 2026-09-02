@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from src.agents.base import (
+    AgentAuthorizationError,
     AgentError,
     AgentRequest,
     AgentResult,
@@ -16,6 +17,7 @@ from src.llm.router import (
 )
 from src.memory.base import MemoryMessage
 from src.sessions.conversation_service import (
+    ConversationOwnershipError,
     ConversationService,
     ConversationServiceError,
 )
@@ -53,30 +55,27 @@ class LLMAgent:
         request: AgentRequest,
     ) -> LLMRunContext:
         try:
-            model = self.router.select(
-                self.profile
-            )
+            model = self.router.select(self.profile)
         except ModelRoutingError as exc:
-            raise AgentError(
-                str(exc)
-            ) from exc
+            raise AgentError(str(exc)) from exc
 
         history: list[MemoryMessage] = []
 
-        if (
-            request.session_id is not None
-            and self.conversation_service is not None
-        ):
+        if request.session_id is not None and self.conversation_service is not None:
+            owner_subject = None if request.principal is None else request.principal.subject
+
             try:
-                history = (
-                    self.conversation_service.load_history(
-                        request.session_id
+                if owner_subject is None:
+                    history = self.conversation_service.load_history(request.session_id)
+                else:
+                    history = self.conversation_service.load_history(
+                        request.session_id,
+                        owner_subject=(owner_subject),
                     )
-                )
+            except ConversationOwnershipError as exc:
+                raise AgentAuthorizationError(str(exc)) from exc
             except ConversationServiceError as exc:
-                raise AgentError(
-                    str(exc)
-                ) from exc
+                raise AgentError(str(exc)) from exc
 
         messages: list[dict[str, object]] = [
             {
@@ -118,42 +117,43 @@ class LLMAgent:
                 tools=tools,
             )
         except LLMGatewayError as exc:
-            raise AgentError(
-                str(exc)
-            ) from exc
+            raise AgentError(str(exc)) from exc
 
     def finalize(
         self,
         context: LLMRunContext,
         response: object,
     ) -> AgentResult:
-        if (
-            not isinstance(response, str)
-            or not response.strip()
-        ):
-            raise AgentError(
-                f"LLM agent '{self.name}' "
-                "did not return a final response."
-            )
+        if not isinstance(response, str) or not response.strip():
+            raise AgentError(f"LLM agent '{self.name}' did not return a final response.")
 
         request = context.request
 
-        if (
-            request.session_id is not None
-            and self.conversation_service is not None
-        ):
+        if request.session_id is not None and self.conversation_service is not None:
+            owner_subject = None if request.principal is None else request.principal.subject
+
             try:
-                self.conversation_service.persist_turn(
-                    session_id=request.session_id,
-                    profile=self.profile,
-                    user_content=request.message,
-                    assistant_content=response,
-                    history=context.history,
-                )
+                if owner_subject is None:
+                    self.conversation_service.persist_turn(
+                        session_id=(request.session_id),
+                        profile=self.profile,
+                        user_content=request.message,
+                        assistant_content=response,
+                        history=context.history,
+                    )
+                else:
+                    self.conversation_service.persist_turn(
+                        session_id=(request.session_id),
+                        profile=self.profile,
+                        user_content=request.message,
+                        assistant_content=response,
+                        history=context.history,
+                        owner_subject=(owner_subject),
+                    )
+            except ConversationOwnershipError as exc:
+                raise AgentAuthorizationError(str(exc)) from exc
             except ConversationServiceError as exc:
-                raise AgentError(
-                    str(exc)
-                ) from exc
+                raise AgentError(str(exc)) from exc
 
         return AgentResult(
             response=response,

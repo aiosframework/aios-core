@@ -60,19 +60,32 @@ def health():
 
 
 @app.post(
-    "/chat", response_model=ChatResponse,
+    "/chat",
+    response_model=ChatResponse,
     dependencies=[Depends(authenticated_principal)],
 )
-def chat(request: ChatRequest):
+def chat(
+    request: ChatRequest,
+    principal: Annotated[
+        Principal,
+        Depends(authenticated_principal),
+    ],
+):
     try:
         return engine.chat(
             request.message,
             profile=request.profile,
             session_id=request.session_id,
+            principal=principal,
         )
     except AIEngineInputError as exc:
         raise HTTPException(
             status_code=400,
+            detail=str(exc),
+        ) from exc
+    except AIEngineAuthorizationError as exc:
+        raise HTTPException(
+            status_code=403,
             detail=str(exc),
         ) from exc
     except AIEngineError as exc:
@@ -88,9 +101,7 @@ def chat(request: ChatRequest):
     dependencies=[Depends(authenticated_principal)],
 )
 def agents():
-    return {
-        "agents": agent_registry.names()
-    }
+    return {"agents": agent_registry.names()}
 
 
 @app.get(
@@ -103,11 +114,7 @@ def tools():
         "tools": [
             {
                 "name": name,
-                "description": (
-                    tool_registry
-                    .get(name)
-                    .description
-                ),
+                "description": (tool_registry.get(name).description),
             }
             for name in tool_registry.names()
         ]
@@ -172,15 +179,31 @@ def routing_profiles():
     response_model=SessionMessagesResponse,
     dependencies=[Depends(authenticated_principal)],
 )
-def session_messages(session_id: str):
+def session_messages(
+    session_id: str,
+    principal: Annotated[
+        Principal,
+        Depends(authenticated_principal),
+    ],
+):
     try:
         return {
             "session_id": session_id,
-            "messages": engine.get_session_messages(session_id),
+            "messages": (
+                engine.get_session_messages(
+                    session_id,
+                    principal=principal,
+                )
+            ),
         }
     except AIEngineInputError as exc:
         raise HTTPException(
             status_code=400,
+            detail=str(exc),
+        ) from exc
+    except AIEngineAuthorizationError as exc:
+        raise HTTPException(
+            status_code=403,
             detail=str(exc),
         ) from exc
 
@@ -190,9 +213,19 @@ def session_messages(session_id: str):
     response_model=SessionClearResponse,
     dependencies=[Depends(authenticated_principal)],
 )
-def clear_session(session_id: str):
+def clear_session(
+    session_id: str,
+    principal: Annotated[
+        Principal,
+        Depends(authenticated_principal),
+    ],
+):
     try:
-        engine.clear_session(session_id)
+        engine.clear_session(
+            session_id,
+            principal=principal,
+        )
+
         return {
             "session_id": session_id,
             "status": "cleared",
@@ -200,5 +233,10 @@ def clear_session(session_id: str):
     except AIEngineInputError as exc:
         raise HTTPException(
             status_code=400,
+            detail=str(exc),
+        ) from exc
+    except AIEngineAuthorizationError as exc:
+        raise HTTPException(
+            status_code=403,
             detail=str(exc),
         ) from exc
