@@ -11,7 +11,6 @@ from src.tools.base import (
 )
 from src.tools.policy import (
     MetadataToolPolicy,
-    StaticToolPolicy,
     ToolPolicyDecision,
     ToolPolicyInput,
     ToolPolicyResult,
@@ -26,9 +25,9 @@ from src.tools.service import (
 
 def allow_policy(
     *tool_names: str,
-) -> StaticToolPolicy:
-    return StaticToolPolicy(
-        {
+) -> MetadataToolPolicy:
+    return MetadataToolPolicy(
+        tool_decisions={
             name: ToolPolicyDecision.ALLOW
             for name in tool_names
         }
@@ -274,8 +273,8 @@ def test_request_context_cannot_bypass_required_approval():
 
     service = ToolService(
         registry,
-        policy=StaticToolPolicy(
-            {
+        policy=MetadataToolPolicy(
+            tool_decisions={
                 "calculator": (
                     ToolPolicyDecision
                     .APPROVAL_REQUIRED

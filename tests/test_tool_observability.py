@@ -15,7 +15,7 @@ from src.tools.observability import (
     ToolExecutionEvent,
 )
 from src.tools.policy import (
-    StaticToolPolicy,
+    MetadataToolPolicy,
     ToolPolicyDecision,
 )
 from src.tools.registry import ToolRegistry
@@ -28,9 +28,9 @@ from src.tools.service import (
 
 def allow_policy(
     *tool_names: str,
-) -> StaticToolPolicy:
-    return StaticToolPolicy(
-        {
+) -> MetadataToolPolicy:
+    return MetadataToolPolicy(
+        tool_decisions={
             name: ToolPolicyDecision.ALLOW
             for name in tool_names
         }

@@ -71,34 +71,6 @@ class DenyAllToolPolicy:
         )
 
 
-class StaticToolPolicy:
-    def __init__(
-        self,
-        decisions: dict[
-            str,
-            ToolPolicyDecision,
-        ],
-    ):
-        self._decisions = {
-            name.strip().lower(): decision
-            for name, decision in decisions.items()
-        }
-
-    def evaluate(
-        self,
-        tool: ToolPolicyInput,
-    ) -> ToolPolicyResult:
-        normalized = tool.name.strip().lower()
-
-        decision = self._decisions.get(
-            normalized,
-            ToolPolicyDecision.DENY,
-        )
-
-        return _result_for_decision(
-            decision
-        )
-
 
 def _validate_tool_decisions(
     decisions: dict[

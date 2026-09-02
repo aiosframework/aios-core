@@ -15,7 +15,7 @@ from src.llm.gateway import LLMToolCall
 from src.tools.calculator import CalculatorTool
 from src.tools.llm_adapter import LLMToolAdapter
 from src.tools.policy import (
-    StaticToolPolicy,
+    MetadataToolPolicy,
     ToolPolicyDecision,
 )
 from src.tools.registry import ToolRegistry
@@ -24,9 +24,9 @@ from src.tools.service import ToolService
 
 def allow_policy(
     *tool_names: str,
-) -> StaticToolPolicy:
-    return StaticToolPolicy(
-        {
+) -> MetadataToolPolicy:
+    return MetadataToolPolicy(
+        tool_decisions={
             name: ToolPolicyDecision.ALLOW
             for name in tool_names
         }
@@ -540,8 +540,8 @@ def test_graph_context_cannot_bypass_required_approval():
         agent=llm_agent,
         tool_service=ToolService(
             registry,
-            policy=StaticToolPolicy(
-                {
+            policy=MetadataToolPolicy(
+                tool_decisions={
                     "calculator": (
                         ToolPolicyDecision
                         .APPROVAL_REQUIRED
@@ -613,8 +613,8 @@ def test_graph_context_cannot_bypass_denied_tool():
         agent=llm_agent,
         tool_service=ToolService(
             registry,
-            policy=StaticToolPolicy(
-                {
+            policy=MetadataToolPolicy(
+                tool_decisions={
                     "calculator": (
                         ToolPolicyDecision.DENY
                     )

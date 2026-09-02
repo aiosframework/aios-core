@@ -7,7 +7,6 @@ from src.tools.base import (
 from src.tools.policy import (
     DenyAllToolPolicy,
     MetadataToolPolicy,
-    StaticToolPolicy,
     ToolPolicyConfigurationError,
     ToolPolicyDecision,
     ToolPolicyInput,
@@ -46,9 +45,9 @@ def test_deny_all_policy_denies_tool():
     assert result.reason is not None
 
 
-def test_static_policy_allows_configured_tool():
-    policy = StaticToolPolicy(
-        {
+def test_metadata_policy_allows_configured_tool_name():
+    policy = MetadataToolPolicy(
+        tool_decisions={
             "calculator": (
                 ToolPolicyDecision.ALLOW
             )
@@ -66,9 +65,9 @@ def test_static_policy_allows_configured_tool():
     assert result.reason is None
 
 
-def test_static_policy_denies_unconfigured_tool():
-    policy = StaticToolPolicy(
-        {
+def test_metadata_policy_denies_unconfigured_tool_name():
+    policy = MetadataToolPolicy(
+        tool_decisions={
             "calculator": (
                 ToolPolicyDecision.ALLOW
             )
@@ -85,9 +84,9 @@ def test_static_policy_denies_unconfigured_tool():
     )
 
 
-def test_static_policy_can_require_approval():
-    policy = StaticToolPolicy(
-        {
+def test_metadata_policy_can_require_approval_for_tool_name():
+    policy = MetadataToolPolicy(
+        tool_decisions={
             "browser": (
                 ToolPolicyDecision.APPROVAL_REQUIRED
             )
