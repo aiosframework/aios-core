@@ -300,6 +300,7 @@ class LangGraphToolAgent:
                     call.name,
                     ToolRequest(
                         arguments=call.arguments,
+                        principal=context.request.principal,
                         context=context.request.context,
                     ),
                     session_present=(
