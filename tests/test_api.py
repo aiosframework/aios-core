@@ -1,9 +1,25 @@
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
+from src.api.dependencies import authenticated_principal
 from src.api.main import app
 from src.core.engine import AIEngineError, AIEngineInputError, engine
+from src.core.settings import settings
+from src.security.base import Principal
 
 client = TestClient(app)
+
+
+def _authenticated_test_principal():
+    return Principal(
+        subject="test-operator"
+    )
+
+
+app.dependency_overrides[
+    authenticated_principal
+] = _authenticated_test_principal
 
 
 def test_root():
@@ -503,3 +519,182 @@ def test_run_agent_authorization_denial_maps_to_403(
             "Tool execution is not authorized."
         )
     }
+
+
+@pytest.fixture
+def production_auth_boundary(
+    monkeypatch,
+):
+    override = app.dependency_overrides.pop(
+        authenticated_principal,
+        None,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "API_AUTH_TOKEN",
+        SecretStr(
+            "synthetic-route-token"
+        ),
+    )
+    monkeypatch.setattr(
+        settings,
+        "API_AUTH_SUBJECT",
+        "route-operator",
+    )
+    monkeypatch.setattr(
+        settings,
+        "API_AUTH_ROLES",
+        "operator",
+    )
+
+    try:
+        yield
+    finally:
+        if override is not None:
+            app.dependency_overrides[
+                authenticated_principal
+            ] = override
+
+
+def test_root_and_health_remain_public(
+    production_auth_boundary,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        engine,
+        "health",
+        lambda: {
+            "engine": "online",
+            "agents": 2,
+            "memory": "ready",
+            "llm": "gateway_ready",
+        },
+    )
+
+    root_response = client.get("/")
+    health_response = client.get(
+        "/health"
+    )
+
+    assert root_response.status_code == 200
+    assert health_response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    (
+        "method",
+        "path",
+        "payload",
+    ),
+    [
+        (
+            "POST",
+            "/chat",
+            {
+                "message": "hello",
+            },
+        ),
+        (
+            "GET",
+            "/agents",
+            None,
+        ),
+        (
+            "POST",
+            "/agents/echo/run",
+            {
+                "message": "hello",
+            },
+        ),
+        (
+            "GET",
+            "/tools",
+            None,
+        ),
+        (
+            "GET",
+            "/routing/profiles",
+            None,
+        ),
+        (
+            "GET",
+            "/sessions/session-123/messages",
+            None,
+        ),
+        (
+            "DELETE",
+            "/sessions/session-123",
+            None,
+        ),
+    ],
+)
+def test_operational_routes_require_authentication(
+    production_auth_boundary,
+    method,
+    path,
+    payload,
+):
+    response = client.request(
+        method,
+        path,
+        json=payload,
+    )
+
+    assert response.status_code == 401
+    assert response.json() == {
+        "detail": "Authentication failed."
+    }
+    assert (
+        response.headers[
+            "www-authenticate"
+        ]
+        == "Bearer"
+    )
+
+
+def test_operational_route_accepts_valid_bearer(
+    production_auth_boundary,
+):
+    response = client.get(
+        "/agents",
+        headers={
+            "Authorization": (
+                "Bearer synthetic-route-token"
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+
+def test_operational_route_fails_closed_when_auth_unconfigured(
+    production_auth_boundary,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        settings,
+        "API_AUTH_TOKEN",
+        None,
+    )
+
+    response = client.get(
+        "/agents",
+        headers={
+            "Authorization": (
+                "Bearer synthetic-route-token"
+            )
+        },
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": (
+            "Authentication unavailable."
+        )
+    }
+
+    assert (
+        "synthetic-route-token"
+        not in response.text
+    )

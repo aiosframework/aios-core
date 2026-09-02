@@ -1,7 +1,8 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
 from src.agents.runtime import agent_registry
+from src.api.dependencies import authenticated_principal
 from src.core.engine import (
     AIEngineApprovalRequiredError,
     AIEngineAuthorizationError,
@@ -55,7 +56,10 @@ def health():
     return engine.health()
 
 
-@app.post("/chat", response_model=ChatResponse)
+@app.post(
+    "/chat", response_model=ChatResponse,
+    dependencies=[Depends(authenticated_principal)],
+)
 def chat(request: ChatRequest):
     try:
         return engine.chat(
@@ -78,6 +82,7 @@ def chat(request: ChatRequest):
 @app.get(
     "/agents",
     response_model=AgentsResponse,
+    dependencies=[Depends(authenticated_principal)],
 )
 def agents():
     return {
@@ -88,6 +93,7 @@ def agents():
 @app.get(
     "/tools",
     response_model=ToolsResponse,
+    dependencies=[Depends(authenticated_principal)],
 )
 def tools():
     return {
@@ -108,6 +114,7 @@ def tools():
 @app.post(
     "/agents/{agent_name}/run",
     response_model=AgentRunResponse,
+    dependencies=[Depends(authenticated_principal)],
 )
 def run_agent(
     agent_name: str,
@@ -145,6 +152,7 @@ def run_agent(
 @app.get(
     "/routing/profiles",
     response_model=RoutingProfilesResponse,
+    dependencies=[Depends(authenticated_principal)],
 )
 def routing_profiles():
     return {
@@ -155,6 +163,7 @@ def routing_profiles():
 @app.get(
     "/sessions/{session_id}/messages",
     response_model=SessionMessagesResponse,
+    dependencies=[Depends(authenticated_principal)],
 )
 def session_messages(session_id: str):
     try:
@@ -172,6 +181,7 @@ def session_messages(session_id: str):
 @app.delete(
     "/sessions/{session_id}",
     response_model=SessionClearResponse,
+    dependencies=[Depends(authenticated_principal)],
 )
 def clear_session(session_id: str):
     try:
