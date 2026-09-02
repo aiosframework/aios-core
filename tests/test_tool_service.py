@@ -12,6 +12,7 @@ from src.tools.base import (
 from src.tools.policy import (
     MetadataToolPolicy,
     ToolPolicyDecision,
+    ToolPolicyDecisionSource,
     ToolPolicyInput,
     ToolPolicyResult,
 )
@@ -317,7 +318,10 @@ def test_policy_input_uses_registered_tool_metadata():
             return ToolPolicyResult(
                 decision=(
                     ToolPolicyDecision.ALLOW
-                )
+                ),
+                source=(
+                    ToolPolicyDecisionSource.TOOL
+                ),
             )
 
     registry = ToolRegistry()

@@ -16,6 +16,7 @@ from src.tools.policy import (
     ToolPolicy,
     ToolPolicyDecision,
     ToolPolicyInput,
+    ToolPolicyResult,
 )
 from src.tools.registry import (
     ToolRegistry,
@@ -71,6 +72,7 @@ class ToolService:
         success: bool,
         error_type: str | None,
         session_present: bool,
+        policy_result: ToolPolicyResult | None,
     ) -> None:
         if self.observer is None:
             return
@@ -84,6 +86,16 @@ class ToolService:
             success=success,
             error_type=error_type,
             session_present=session_present,
+            policy_decision=(
+                policy_result.decision.value
+                if policy_result is not None
+                else None
+            ),
+            policy_source=(
+                policy_result.source.value
+                if policy_result is not None
+                else None
+            ),
         )
 
         try:
@@ -94,20 +106,24 @@ class ToolService:
                 exc_info=True,
             )
 
-    def _authorize(
+    def _evaluate_policy(
         self,
         tool: Tool,
-    ) -> None:
+    ) -> ToolPolicyResult:
         policy_input = ToolPolicyInput(
             name=tool.name.strip().lower(),
             category=tool.category,
             risk_level=tool.risk_level,
         )
 
-        result = self.policy.evaluate(
+        return self.policy.evaluate(
             policy_input
         )
 
+    @staticmethod
+    def _authorize(
+        result: ToolPolicyResult,
+    ) -> None:
         if (
             result.decision
             is ToolPolicyDecision.ALLOW
@@ -146,6 +162,7 @@ class ToolService:
             name.strip().lower()
             or "<empty>"
         )
+        policy_result: ToolPolicyResult | None = None
 
         try:
             try:
@@ -155,8 +172,11 @@ class ToolService:
                     str(exc)
                 ) from exc
 
-            self._authorize(
+            policy_result = self._evaluate_policy(
                 tool
+            )
+            self._authorize(
+                policy_result
             )
 
             try:
@@ -182,6 +202,7 @@ class ToolService:
                 success=False,
                 error_type=type(exc).__name__,
                 session_present=session_present,
+                policy_result=policy_result,
             )
             raise
 
@@ -191,6 +212,7 @@ class ToolService:
             success=True,
             error_type=None,
             session_present=session_present,
+            policy_result=policy_result,
         )
 
         return result

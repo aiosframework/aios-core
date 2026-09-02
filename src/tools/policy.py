@@ -14,6 +14,13 @@ class ToolPolicyDecision(str, Enum):
     APPROVAL_REQUIRED = "approval_required"
 
 
+class ToolPolicyDecisionSource(str, Enum):
+    TOOL = "tool"
+    CATEGORY = "category"
+    RISK = "risk"
+    DEFAULT = "default"
+
+
 @dataclass(frozen=True)
 class ToolPolicyInput:
     name: str
@@ -24,6 +31,7 @@ class ToolPolicyInput:
 @dataclass(frozen=True)
 class ToolPolicyResult:
     decision: ToolPolicyDecision
+    source: ToolPolicyDecisionSource
     reason: str | None = None
 
 
@@ -40,6 +48,7 @@ class ToolPolicy(Protocol):
 
 def _result_for_decision(
     decision: ToolPolicyDecision,
+    source: ToolPolicyDecisionSource,
 ) -> ToolPolicyResult:
     if decision is ToolPolicyDecision.ALLOW:
         reason = None
@@ -57,6 +66,7 @@ def _result_for_decision(
 
     return ToolPolicyResult(
         decision=decision,
+        source=source,
         reason=reason,
     )
 
@@ -67,7 +77,8 @@ class DenyAllToolPolicy:
         tool: ToolPolicyInput,
     ) -> ToolPolicyResult:
         return _result_for_decision(
-            ToolPolicyDecision.DENY
+            ToolPolicyDecision.DENY,
+            ToolPolicyDecisionSource.DEFAULT,
         )
 
 
@@ -250,21 +261,37 @@ class MetadataToolPolicy:
             normalized
         )
 
-        if decision is None:
+        if decision is not None:
+            source = ToolPolicyDecisionSource.TOOL
+        else:
             decision = (
                 self._category_decisions.get(
                     tool.category
                 )
             )
 
-        if decision is None:
-            decision = self._risk_decisions.get(
-                tool.risk_level
-            )
+            if decision is not None:
+                source = (
+                    ToolPolicyDecisionSource.CATEGORY
+                )
+            else:
+                decision = (
+                    self._risk_decisions.get(
+                        tool.risk_level
+                    )
+                )
 
-        if decision is None:
-            decision = ToolPolicyDecision.DENY
+                if decision is not None:
+                    source = (
+                        ToolPolicyDecisionSource.RISK
+                    )
+                else:
+                    decision = ToolPolicyDecision.DENY
+                    source = (
+                        ToolPolicyDecisionSource.DEFAULT
+                    )
 
         return _result_for_decision(
-            decision
+            decision,
+            source,
         )

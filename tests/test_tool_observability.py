@@ -318,3 +318,64 @@ def test_logging_observer_does_not_log_payloads(
         "SECRET_OUTPUT_VALUE"
         not in caplog.text
     )
+
+
+def test_observer_records_policy_metadata_on_success():
+    observer = RecordingObserver()
+
+    service = ToolService(
+        registry_with(
+            SecretTool()
+        ),
+        observer=observer,
+        policy=allow_policy(
+            "secret-tool"
+        ),
+    )
+
+    service.run(
+        "secret-tool",
+        ToolRequest(
+            arguments={
+                "value": "safe-test-value",
+            }
+        ),
+    )
+
+    assert len(observer.events) == 1
+
+    event = observer.events[0]
+
+    assert event.policy_decision == "allow"
+    assert event.policy_source == "tool"
+
+
+def test_observer_records_default_policy_denial():
+    from src.tools.service import (
+        ToolAuthorizationError,
+    )
+
+    observer = RecordingObserver()
+
+    service = ToolService(
+        registry_with(
+            SecretTool()
+        ),
+        observer=observer,
+    )
+
+    with pytest.raises(
+        ToolAuthorizationError,
+        match="not authorized",
+    ):
+        service.run(
+            "secret-tool",
+            ToolRequest(),
+        )
+
+    assert len(observer.events) == 1
+
+    event = observer.events[0]
+
+    assert event.policy_decision == "deny"
+    assert event.policy_source == "default"

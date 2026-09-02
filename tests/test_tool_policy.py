@@ -9,6 +9,7 @@ from src.tools.policy import (
     MetadataToolPolicy,
     ToolPolicyConfigurationError,
     ToolPolicyDecision,
+    ToolPolicyDecisionSource,
     ToolPolicyInput,
 )
 
@@ -313,3 +314,84 @@ def test_metadata_policy_rejects_string_risk_decision():
                 ToolRiskLevel.HIGH: "deny",
             }
         )
+
+
+def test_policy_reports_tool_decision_source():
+    policy = MetadataToolPolicy(
+        tool_decisions={
+            "calculator": ToolPolicyDecision.ALLOW,
+        }
+    )
+
+    result = policy.evaluate(
+        policy_input("calculator")
+    )
+
+    assert (
+        result.source
+        is ToolPolicyDecisionSource.TOOL
+    )
+
+
+def test_policy_reports_category_decision_source():
+    policy = MetadataToolPolicy(
+        category_decisions={
+            ToolCategory.COMPUTE: (
+                ToolPolicyDecision.ALLOW
+            )
+        }
+    )
+
+    result = policy.evaluate(
+        policy_input("calculator")
+    )
+
+    assert (
+        result.source
+        is ToolPolicyDecisionSource.CATEGORY
+    )
+
+
+def test_policy_reports_risk_decision_source():
+    policy = MetadataToolPolicy(
+        risk_decisions={
+            ToolRiskLevel.LOW: (
+                ToolPolicyDecision.ALLOW
+            )
+        }
+    )
+
+    result = policy.evaluate(
+        policy_input("calculator")
+    )
+
+    assert (
+        result.source
+        is ToolPolicyDecisionSource.RISK
+    )
+
+
+def test_policy_reports_default_decision_source():
+    result = MetadataToolPolicy().evaluate(
+        policy_input("calculator")
+    )
+
+    assert (
+        result.decision
+        is ToolPolicyDecision.DENY
+    )
+    assert (
+        result.source
+        is ToolPolicyDecisionSource.DEFAULT
+    )
+
+
+def test_deny_all_reports_default_decision_source():
+    result = DenyAllToolPolicy().evaluate(
+        policy_input("calculator")
+    )
+
+    assert (
+        result.source
+        is ToolPolicyDecisionSource.DEFAULT
+    )

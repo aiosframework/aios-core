@@ -2,6 +2,8 @@ import logging
 from dataclasses import dataclass
 from typing import Protocol
 
+logger = logging.getLogger("aios.tools")
+
 
 @dataclass(frozen=True)
 class ToolExecutionEvent:
@@ -10,6 +12,8 @@ class ToolExecutionEvent:
     success: bool
     error_type: str | None
     session_present: bool
+    policy_decision: str | None = None
+    policy_source: str | None = None
 
 
 class ToolExecutionObserver(Protocol):
@@ -20,35 +24,29 @@ class ToolExecutionObserver(Protocol):
 
 
 class LoggingToolExecutionObserver:
-    def __init__(
-        self,
-        logger: logging.Logger | None = None,
-    ):
-        self.logger = (
-            logger
-            or logging.getLogger("aios.tools")
-        )
-
     def record(
         self,
         event: ToolExecutionEvent,
     ) -> None:
         log = (
-            self.logger.info
+            logger.info
             if event.success
-            else self.logger.warning
+            else logger.warning
         )
 
         log(
-            "tool_execution "
-            "tool=%s "
+            "tool_execution tool=%s "
             "success=%s "
             "duration_ms=%.3f "
             "error_type=%s "
-            "session_present=%s",
+            "session_present=%s "
+            "policy_decision=%s "
+            "policy_source=%s",
             event.tool_name,
             event.success,
             event.duration_ms,
-            event.error_type or "-",
+            event.error_type,
             event.session_present,
+            event.policy_decision,
+            event.policy_source,
         )
