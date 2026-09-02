@@ -3,7 +3,7 @@ from src.tools.observability import (
     LoggingToolExecutionObserver,
 )
 from src.tools.policy import (
-    StaticToolPolicy,
+    MetadataToolPolicy,
     ToolPolicyDecision,
 )
 from src.tools.registry import ToolRegistry
@@ -19,8 +19,8 @@ tool_execution_observer = (
     LoggingToolExecutionObserver()
 )
 
-tool_policy = StaticToolPolicy(
-    {
+tool_policy = MetadataToolPolicy(
+    tool_decisions={
         "calculator": (
             ToolPolicyDecision.ALLOW
         ),
