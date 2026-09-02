@@ -161,3 +161,53 @@ def test_service_does_not_hide_programming_errors():
                 message="hello"
             ),
         )
+
+
+def test_service_preserves_agent_approval_required_signal():
+    import pytest
+
+    from src.agents.base import (
+        AgentApprovalRequiredError,
+        AgentRequest,
+    )
+    from src.agents.registry import AgentRegistry
+    from src.agents.service import (
+        AgentApprovalRequiredServiceError,
+        AgentService,
+    )
+
+    class ApprovalAgent:
+        name = "approval-agent"
+
+        def run(
+            self,
+            request: AgentRequest,
+        ):
+            raise AgentApprovalRequiredError(
+                "Tool execution requires approval."
+            )
+
+    registry = AgentRegistry()
+    registry.register(
+        ApprovalAgent()
+    )
+
+    service = AgentService(
+        registry
+    )
+
+    with pytest.raises(
+        AgentApprovalRequiredServiceError,
+        match="requires approval",
+    ) as exc_info:
+        service.run(
+            "approval-agent",
+            AgentRequest(
+                message="calculate",
+            ),
+        )
+
+    assert isinstance(
+        exc_info.value.__cause__,
+        AgentApprovalRequiredError,
+    )

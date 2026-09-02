@@ -8,6 +8,7 @@ from qdrant_client import QdrantClient
 from src.agents.base import AgentRequest
 from src.agents.runtime import agent_registry
 from src.agents.service import (
+    AgentApprovalRequiredServiceError,
     AgentExecutionError,
     AgentNotFoundError,
     AgentService,
@@ -27,6 +28,12 @@ from src.sessions.runtime import (
 
 
 class AIEngineError(RuntimeError):
+    pass
+
+
+class AIEngineApprovalRequiredError(
+    AIEngineError
+):
     pass
 
 
@@ -226,6 +233,10 @@ class AIEngine:
             )
         except AgentNotFoundError as exc:
             raise AIEngineInputError(
+                str(exc)
+            ) from exc
+        except AgentApprovalRequiredServiceError as exc:
+            raise AIEngineApprovalRequiredError(
                 str(exc)
             ) from exc
         except AgentExecutionError as exc:

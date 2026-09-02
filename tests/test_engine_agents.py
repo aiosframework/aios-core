@@ -200,3 +200,47 @@ def test_run_agent_rejects_empty_agent_name():
             "   ",
             "hello",
         )
+
+
+def test_engine_preserves_agent_approval_required_signal(
+    monkeypatch,
+):
+    import pytest
+
+    import src.core.engine as engine_module
+    from src.agents.service import (
+        AgentApprovalRequiredServiceError,
+    )
+    from src.core.engine import (
+        AIEngineApprovalRequiredError,
+    )
+
+    class ApprovalAgentService:
+        def run(
+            self,
+            name,
+            request,
+        ):
+            raise AgentApprovalRequiredServiceError(
+                "Tool execution requires approval."
+            )
+
+    monkeypatch.setattr(
+        engine_module,
+        "_build_agent_service",
+        lambda: ApprovalAgentService(),
+    )
+
+    with pytest.raises(
+        AIEngineApprovalRequiredError,
+        match="requires approval",
+    ) as exc_info:
+        engine_module.engine.run_agent(
+            "assistant",
+            "calculate",
+        )
+
+    assert isinstance(
+        exc_info.value.__cause__,
+        AgentApprovalRequiredServiceError,
+    )
