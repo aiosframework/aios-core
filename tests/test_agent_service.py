@@ -211,3 +211,52 @@ def test_service_preserves_agent_approval_required_signal():
         exc_info.value.__cause__,
         AgentApprovalRequiredError,
     )
+
+def test_service_preserves_agent_authorization_signal():
+    import pytest
+
+    from src.agents.base import (
+        AgentAuthorizationError,
+        AgentRequest,
+    )
+    from src.agents.registry import AgentRegistry
+    from src.agents.service import (
+        AgentAuthorizationServiceError,
+        AgentService,
+    )
+
+    class UnauthorizedAgent:
+        name = "unauthorized-agent"
+
+        def run(
+            self,
+            request: AgentRequest,
+        ):
+            raise AgentAuthorizationError(
+                "Tool execution is not authorized."
+            )
+
+    registry = AgentRegistry()
+    registry.register(
+        UnauthorizedAgent()
+    )
+
+    service = AgentService(
+        registry
+    )
+
+    with pytest.raises(
+        AgentAuthorizationServiceError,
+        match="not authorized",
+    ) as exc_info:
+        service.run(
+            "unauthorized-agent",
+            AgentRequest(
+                message="calculate",
+            ),
+        )
+
+    assert isinstance(
+        exc_info.value.__cause__,
+        AgentAuthorizationError,
+    )

@@ -34,6 +34,12 @@ class AgentError(RuntimeError):
     pass
 
 
+class AgentAuthorizationError(
+    AgentError
+):
+    pass
+
+
 class AgentApprovalRequiredError(
     AgentError
 ):

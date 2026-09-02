@@ -9,6 +9,7 @@ from src.agents.base import AgentRequest
 from src.agents.runtime import agent_registry
 from src.agents.service import (
     AgentApprovalRequiredServiceError,
+    AgentAuthorizationServiceError,
     AgentExecutionError,
     AgentNotFoundError,
     AgentService,
@@ -32,6 +33,12 @@ class AIEngineError(RuntimeError):
 
 
 class AIEngineApprovalRequiredError(
+    AIEngineError
+):
+    pass
+
+
+class AIEngineAuthorizationError(
     AIEngineError
 ):
     pass
@@ -237,6 +244,10 @@ class AIEngine:
             ) from exc
         except AgentApprovalRequiredServiceError as exc:
             raise AIEngineApprovalRequiredError(
+                str(exc)
+            ) from exc
+        except AgentAuthorizationServiceError as exc:
+            raise AIEngineAuthorizationError(
                 str(exc)
             ) from exc
         except AgentExecutionError as exc:

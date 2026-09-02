@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from src.agents.runtime import agent_registry
 from src.core.engine import (
     AIEngineApprovalRequiredError,
+    AIEngineAuthorizationError,
     AIEngineDependencyError,
     AIEngineError,
     AIEngineInputError,
@@ -127,6 +128,11 @@ def run_agent(
     except AIEngineApprovalRequiredError as exc:
         raise HTTPException(
             status_code=409,
+            detail=str(exc),
+        ) from exc
+    except AIEngineAuthorizationError as exc:
+        raise HTTPException(
+            status_code=403,
             detail=str(exc),
         ) from exc
     except AIEngineError as exc:

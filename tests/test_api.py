@@ -466,3 +466,40 @@ def test_run_agent_approval_required_maps_to_409(
             "Tool execution requires approval."
         )
     }
+
+def test_run_agent_authorization_denial_maps_to_403(
+    monkeypatch,
+):
+    from src.core.engine import (
+        AIEngineAuthorizationError,
+    )
+
+    def deny_execution(
+        agent_name: str,
+        message: str,
+        session_id: str | None = None,
+        context=None,
+    ):
+        raise AIEngineAuthorizationError(
+            "Tool execution is not authorized."
+        )
+
+    monkeypatch.setattr(
+        engine,
+        "run_agent",
+        deny_execution,
+    )
+
+    response = client.post(
+        "/agents/assistant/run",
+        json={
+            "message": "calculate",
+        },
+    )
+
+    assert response.status_code == 403
+    assert response.json() == {
+        "detail": (
+            "Tool execution is not authorized."
+        )
+    }

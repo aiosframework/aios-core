@@ -1,5 +1,6 @@
 from src.agents.base import (
     AgentApprovalRequiredError,
+    AgentAuthorizationError,
     AgentError,
     AgentRequest,
     AgentResult,
@@ -28,6 +29,12 @@ class AgentApprovalRequiredServiceError(
     pass
 
 
+class AgentAuthorizationServiceError(
+    AgentServiceError
+):
+    pass
+
+
 class AgentService:
     def __init__(
         self,
@@ -51,6 +58,10 @@ class AgentService:
             result = agent.run(request)
         except AgentApprovalRequiredError as exc:
             raise AgentApprovalRequiredServiceError(
+                str(exc)
+            ) from exc
+        except AgentAuthorizationError as exc:
+            raise AgentAuthorizationServiceError(
                 str(exc)
             ) from exc
         except AgentError as exc:

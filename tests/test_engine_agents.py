@@ -244,3 +244,46 @@ def test_engine_preserves_agent_approval_required_signal(
         exc_info.value.__cause__,
         AgentApprovalRequiredServiceError,
     )
+
+def test_engine_preserves_agent_authorization_signal(
+    monkeypatch,
+):
+    import pytest
+
+    import src.core.engine as engine_module
+    from src.agents.service import (
+        AgentAuthorizationServiceError,
+    )
+    from src.core.engine import (
+        AIEngineAuthorizationError,
+    )
+
+    class UnauthorizedAgentService:
+        def run(
+            self,
+            name,
+            request,
+        ):
+            raise AgentAuthorizationServiceError(
+                "Tool execution is not authorized."
+            )
+
+    monkeypatch.setattr(
+        engine_module,
+        "_build_agent_service",
+        lambda: UnauthorizedAgentService(),
+    )
+
+    with pytest.raises(
+        AIEngineAuthorizationError,
+        match="not authorized",
+    ) as exc_info:
+        engine_module.engine.run_agent(
+            "assistant",
+            "calculate",
+        )
+
+    assert isinstance(
+        exc_info.value.__cause__,
+        AgentAuthorizationServiceError,
+    )

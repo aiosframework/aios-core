@@ -702,3 +702,63 @@ def test_graph_preserves_tool_approval_required_signal():
                 message="calculate",
             )
         )
+
+def test_graph_preserves_tool_authorization_signal():
+    from src.agents.base import (
+        AgentAuthorizationError,
+    )
+
+    registry = ToolRegistry()
+    registry.register(
+        CalculatorTool()
+    )
+
+    gateway = FakeGateway(
+        [
+            {
+                "model": "aios-free",
+                "response": None,
+                "tool_calls": [
+                    tool_call()
+                ],
+            }
+        ]
+    )
+
+    llm_agent = LLMAgent(
+        name="assistant",
+        gateway=gateway,
+        router=FakeRouter(),
+        profile="free",
+        conversation_service=(
+            FakeConversationService()
+        ),
+    )
+
+    agent = LangGraphToolAgent(
+        name="assistant",
+        agent=llm_agent,
+        tool_service=ToolService(
+            registry,
+            policy=MetadataToolPolicy(
+                tool_decisions={
+                    "calculator": (
+                        ToolPolicyDecision.DENY
+                    ),
+                }
+            ),
+        ),
+        tool_adapter=LLMToolAdapter(
+            registry
+        ),
+    )
+
+    with pytest.raises(
+        AgentAuthorizationError,
+        match="not authorized",
+    ):
+        agent.run(
+            AgentRequest(
+                message="calculate",
+            )
+        )
