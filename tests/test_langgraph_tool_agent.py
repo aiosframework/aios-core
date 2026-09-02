@@ -3,6 +3,7 @@ import json
 import pytest
 
 from src.agents.base import (
+    AgentApprovalRequiredError,
     AgentError,
     AgentRequest,
     AgentResult,
@@ -643,3 +644,61 @@ def test_graph_context_cannot_bypass_denied_tool():
 
     assert tool.run_calls == 0
     assert len(gateway.calls) == 1
+
+
+def test_graph_preserves_tool_approval_required_signal():
+    gateway = FakeGateway(
+        [
+            {
+                "model": "aios-free",
+                "response": None,
+                "tool_calls": [
+                    tool_call()
+                ],
+            }
+        ]
+    )
+
+    registry = ToolRegistry()
+    registry.register(
+        CalculatorTool()
+    )
+
+    llm_agent = LLMAgent(
+        name="assistant",
+        gateway=gateway,
+        router=FakeRouter(),
+        profile="free",
+        conversation_service=(
+            FakeConversationService()
+        ),
+    )
+
+    agent = LangGraphToolAgent(
+        name="assistant",
+        agent=llm_agent,
+        tool_service=ToolService(
+            registry,
+            policy=MetadataToolPolicy(
+                tool_decisions={
+                    "calculator": (
+                        ToolPolicyDecision
+                        .APPROVAL_REQUIRED
+                    ),
+                }
+            ),
+        ),
+        tool_adapter=LLMToolAdapter(
+            registry
+        ),
+    )
+
+    with pytest.raises(
+        AgentApprovalRequiredError,
+        match="requires approval",
+    ):
+        agent.run(
+            AgentRequest(
+                message="calculate",
+            )
+        )

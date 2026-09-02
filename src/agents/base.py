@@ -32,3 +32,9 @@ class Agent(Protocol):
 
 class AgentError(RuntimeError):
     pass
+
+
+class AgentApprovalRequiredError(
+    AgentError
+):
+    pass

@@ -5,6 +5,7 @@ from langgraph.graph import END, START, StateGraph
 
 from src.agents.base import (
     Agent,
+    AgentApprovalRequiredError,
     AgentError,
     AgentRequest,
     AgentResult,
@@ -17,6 +18,7 @@ from src.llm.gateway import LLMToolCall
 from src.tools.base import ToolRequest
 from src.tools.llm_adapter import LLMToolAdapter
 from src.tools.service import (
+    ToolApprovalRequiredError,
     ToolService,
     ToolServiceError,
 )
@@ -303,6 +305,10 @@ class LangGraphToolAgent:
                         is not None
                     ),
                 )
+            except ToolApprovalRequiredError as exc:
+                raise AgentApprovalRequiredError(
+                    str(exc)
+                ) from exc
             except ToolServiceError as exc:
                 raise AgentError(
                     str(exc)
