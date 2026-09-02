@@ -11,6 +11,11 @@ from src.connectors.filesystem import (
     LocalFilesystemConnector,
     build_local_filesystem_tool_registration,
 )
+from src.connectors.https_api import (
+    HttpsApiConnector,
+    HttpsApiConnectorConfigurationError,
+    build_https_api_tool_registration,
+)
 from src.connectors.lifecycle import (
     ConnectorLifecycleManager,
 )
@@ -63,6 +68,13 @@ def build_tool_runtime(
     filesystem_enabled: bool,
     filesystem_root: str | None,
     filesystem_max_read_bytes: int,
+    https_enabled: bool = False,
+    https_name: str = "external-api",
+    https_description: str = ("Configured external HTTPS API."),
+    https_base_url: str | None = None,
+    https_allowed_hosts: str = "",
+    https_timeout_seconds: float = 5.0,
+    https_max_response_bytes: int = 1048576,
     approval_repository_instance: (PostgresApprovalRepository | None) = None,
 ) -> ToolRuntimeComponents:
     if not isinstance(
@@ -70,6 +82,12 @@ def build_tool_runtime(
         bool,
     ):
         raise ToolRuntimeConfigurationError("filesystem_enabled must be a boolean.")
+
+    if not isinstance(
+        https_enabled,
+        bool,
+    ):
+        raise ToolRuntimeConfigurationError("https_enabled must be a boolean.")
 
     connector_registry = ConnectorRegistry()
 
@@ -109,6 +127,62 @@ def build_tool_runtime(
 
         registrations.append(build_local_filesystem_tool_registration(filesystem_connector))
 
+    if https_enabled:
+        if (
+            not isinstance(
+                https_base_url,
+                str,
+            )
+            or not https_base_url.strip()
+        ):
+            raise (
+                ToolRuntimeConfigurationError(
+                    "HTTPS connector base URL is required when the connector is enabled."
+                )
+            )
+
+        if (
+            not isinstance(
+                https_allowed_hosts,
+                str,
+            )
+            or not https_allowed_hosts.strip()
+        ):
+            raise (
+                ToolRuntimeConfigurationError(
+                    "HTTPS connector allowlist is required when the connector is enabled."
+                )
+            )
+
+        allowed_hosts = tuple(
+            host.strip() for host in (https_allowed_hosts.split(",")) if host.strip()
+        )
+
+        if not allowed_hosts:
+            raise (
+                ToolRuntimeConfigurationError(
+                    "HTTPS connector allowlist is required when the connector is enabled."
+                )
+            )
+
+        try:
+            https_connector = HttpsApiConnector(
+                name=https_name,
+                description=(https_description),
+                base_url=(https_base_url.strip()),
+                allowed_hosts=(allowed_hosts),
+                timeout_seconds=(https_timeout_seconds),
+                max_response_bytes=(https_max_response_bytes),
+            )
+        except HttpsApiConnectorConfigurationError as exc:
+            raise (
+                ToolRuntimeConfigurationError("HTTPS connector configuration is invalid.")
+            ) from exc
+
+        connector_registry.register(https_connector)
+
+        registrations.append(build_https_api_tool_registration(https_connector))
+
     tool_security_registrations = tuple(registrations)
 
     tool_security_contract = build_tool_security_contract(
@@ -138,10 +212,17 @@ def build_tool_runtime(
 
 
 _runtime = build_tool_runtime(
-    filesystem_enabled=(settings.FILESYSTEM_CONNECTOR_ENABLED),
-    filesystem_root=(settings.FILESYSTEM_CONNECTOR_ROOT),
-    filesystem_max_read_bytes=(settings.FILESYSTEM_MAX_READ_BYTES),
-    approval_repository_instance=(approval_repository),
+    filesystem_enabled=settings.FILESYSTEM_CONNECTOR_ENABLED,
+    filesystem_root=settings.FILESYSTEM_CONNECTOR_ROOT,
+    filesystem_max_read_bytes=settings.FILESYSTEM_MAX_READ_BYTES,
+    approval_repository_instance=approval_repository,
+    https_enabled=settings.HTTPS_CONNECTOR_ENABLED,
+    https_name=settings.HTTPS_CONNECTOR_NAME,
+    https_description=settings.HTTPS_CONNECTOR_DESCRIPTION,
+    https_base_url=settings.HTTPS_CONNECTOR_BASE_URL,
+    https_allowed_hosts=settings.HTTPS_CONNECTOR_ALLOWED_HOSTS,
+    https_timeout_seconds=settings.HTTPS_CONNECTOR_TIMEOUT_SECONDS,
+    https_max_response_bytes=settings.HTTPS_CONNECTOR_MAX_RESPONSE_BYTES,
 )
 
 

@@ -32,6 +32,14 @@ class Settings(BaseSettings):
     FILESYSTEM_CONNECTOR_ROOT: str | None = None
     FILESYSTEM_MAX_READ_BYTES: int = 65536
 
+    HTTPS_CONNECTOR_ENABLED: bool = False
+    HTTPS_CONNECTOR_NAME: str = "external-api"
+    HTTPS_CONNECTOR_DESCRIPTION: str = "Configured external HTTPS API."
+    HTTPS_CONNECTOR_BASE_URL: str | None = None
+    HTTPS_CONNECTOR_ALLOWED_HOSTS: str = ""
+    HTTPS_CONNECTOR_TIMEOUT_SECONDS: float = 5.0
+    HTTPS_CONNECTOR_MAX_RESPONSE_BYTES: int = 1048576
+
     LITELLM_URL: str = "http://localhost:4000"
     LITELLM_MASTER_KEY: str
     LITELLM_MODEL: str = "aios-free"
