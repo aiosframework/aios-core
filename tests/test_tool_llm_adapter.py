@@ -2,8 +2,10 @@ from types import MappingProxyType
 
 from src.llm.gateway import LLMToolDefinition
 from src.tools.base import (
+    ToolCategory,
     ToolRequest,
     ToolResult,
+    ToolRiskLevel,
 )
 from src.tools.llm_adapter import LLMToolAdapter
 from src.tools.registry import ToolRegistry
@@ -25,6 +27,14 @@ class FakeTool:
     @property
     def description(self) -> str:
         return self._description
+
+    @property
+    def category(self) -> ToolCategory:
+        return ToolCategory.COMPUTE
+
+    @property
+    def risk_level(self) -> ToolRiskLevel:
+        return ToolRiskLevel.LOW
 
     @property
     def parameters(self):

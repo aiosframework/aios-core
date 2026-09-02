@@ -4,9 +4,11 @@ from typing import ClassVar
 import pytest
 
 from src.tools.base import (
+    ToolCategory,
     ToolError,
     ToolRequest,
     ToolResult,
+    ToolRiskLevel,
 )
 from src.tools.observability import (
     LoggingToolExecutionObserver,
@@ -59,6 +61,8 @@ class FailingObserver:
 class SecretTool:
     name = "secret-tool"
     description = "Deterministic test tool."
+    category = ToolCategory.COMPUTE
+    risk_level = ToolRiskLevel.LOW
     parameters: ClassVar[
         dict[str, object]
     ] = {
@@ -77,6 +81,8 @@ class SecretTool:
 class DeclaredFailureTool:
     name = "declared-failure"
     description = "Fails normally."
+    category = ToolCategory.COMPUTE
+    risk_level = ToolRiskLevel.LOW
     parameters: ClassVar[
         dict[str, object]
     ] = {
@@ -95,6 +101,8 @@ class DeclaredFailureTool:
 class BrokenTool:
     name = "broken"
     description = "Raises programming error."
+    category = ToolCategory.COMPUTE
+    risk_level = ToolRiskLevel.LOW
     parameters: ClassVar[
         dict[str, object]
     ] = {

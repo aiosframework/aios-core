@@ -1,6 +1,21 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Protocol
+
+
+class ToolCategory(str, Enum):
+    COMPUTE = "compute"
+    EXTERNAL_IO = "external_io"
+    FILESYSTEM = "filesystem"
+    ENTERPRISE = "enterprise"
+    OTHER = "other"
+
+
+class ToolRiskLevel(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
 
 
 @dataclass(frozen=True)
@@ -30,6 +45,12 @@ class Tool(Protocol):
 
     @property
     def parameters(self) -> Mapping[str, object]: ...
+
+    @property
+    def category(self) -> ToolCategory: ...
+
+    @property
+    def risk_level(self) -> ToolRiskLevel: ...
 
     def run(
         self,

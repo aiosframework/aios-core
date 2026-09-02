@@ -1,7 +1,9 @@
 from src.tools.base import (
+    ToolCategory,
     ToolError,
     ToolRequest,
     ToolResult,
+    ToolRiskLevel,
 )
 
 
@@ -16,6 +18,14 @@ class CalculatorTool:
             "Performs basic arithmetic operations "
             "on two numbers."
         )
+
+    @property
+    def category(self) -> ToolCategory:
+        return ToolCategory.COMPUTE
+
+    @property
+    def risk_level(self) -> ToolRiskLevel:
+        return ToolRiskLevel.LOW
 
     @property
     def parameters(self) -> dict[str, object]:

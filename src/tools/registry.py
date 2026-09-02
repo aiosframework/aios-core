@@ -1,6 +1,10 @@
 from collections.abc import Mapping
 
-from src.tools.base import Tool
+from src.tools.base import (
+    Tool,
+    ToolCategory,
+    ToolRiskLevel,
+)
 
 
 class ToolRegistryError(RuntimeError):
@@ -62,6 +66,34 @@ class ToolRegistry:
         if not isinstance(parameters, Mapping):
             raise ToolRegistryError(
                 f"tool '{name}' must define parameters."
+            )
+
+        category = getattr(
+            tool,
+            "category",
+            None,
+        )
+
+        if not isinstance(
+            category,
+            ToolCategory,
+        ):
+            raise ToolRegistryError(
+                f"tool '{name}' must define a valid category."
+            )
+
+        risk_level = getattr(
+            tool,
+            "risk_level",
+            None,
+        )
+
+        if not isinstance(
+            risk_level,
+            ToolRiskLevel,
+        ):
+            raise ToolRegistryError(
+                f"tool '{name}' must define a valid risk level."
             )
 
         if name in self._tools:

@@ -3,8 +3,10 @@ from typing import ClassVar
 import pytest
 
 from src.tools.base import (
+    ToolCategory,
     ToolRequest,
     ToolResult,
+    ToolRiskLevel,
 )
 from src.tools.registry import (
     ToolRegistry,
@@ -26,6 +28,14 @@ class FakeTool:
     @property
     def description(self) -> str:
         return "Performs a deterministic test operation."
+
+    @property
+    def category(self) -> ToolCategory:
+        return ToolCategory.COMPUTE
+
+    @property
+    def risk_level(self) -> ToolRiskLevel:
+        return ToolRiskLevel.LOW
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -51,12 +61,16 @@ class FakeTool:
 class MissingRunTool:
     name = "missing-run"
     description = "Invalid tool."
+    category = ToolCategory.COMPUTE
+    risk_level = ToolRiskLevel.LOW
     parameters: ClassVar[dict[str, object]] = {}
 
 
 class MissingDescriptionTool:
     name = "missing-description"
     description = ""
+    category = ToolCategory.COMPUTE
+    risk_level = ToolRiskLevel.LOW
     parameters: ClassVar[dict[str, object]] = {}
 
     def run(
@@ -69,6 +83,8 @@ class MissingDescriptionTool:
 class MissingParametersTool:
     name = "missing-parameters"
     description = "Invalid tool."
+    category = ToolCategory.COMPUTE
+    risk_level = ToolRiskLevel.LOW
     parameters = None
 
     def run(
@@ -194,6 +210,8 @@ def test_tool_parameters_accept_mapping():
     class MappingParametersTool:
         name = "mapping-tool"
         description = "Uses a read-only parameter mapping."
+        category = ToolCategory.COMPUTE
+        risk_level = ToolRiskLevel.LOW
         parameters = MappingProxyType(
             {
                 "type": "object",
@@ -217,3 +235,63 @@ def test_tool_parameters_accept_mapping():
     assert registry.names() == [
         "mapping-tool"
     ]
+
+
+def test_tool_without_category_is_rejected():
+    class MissingCategoryTool(FakeTool):
+        category = None
+
+    registry = ToolRegistry()
+
+    with pytest.raises(
+        ToolRegistryError,
+        match="must define a valid category",
+    ):
+        registry.register(
+            MissingCategoryTool()
+        )
+
+
+def test_tool_without_risk_level_is_rejected():
+    class MissingRiskLevelTool(FakeTool):
+        risk_level = None
+
+    registry = ToolRegistry()
+
+    with pytest.raises(
+        ToolRegistryError,
+        match="must define a valid risk level",
+    ):
+        registry.register(
+            MissingRiskLevelTool()
+        )
+
+
+def test_tool_category_requires_enum():
+    class StringCategoryTool(FakeTool):
+        category = "compute"
+
+    registry = ToolRegistry()
+
+    with pytest.raises(
+        ToolRegistryError,
+        match="must define a valid category",
+    ):
+        registry.register(
+            StringCategoryTool()
+        )
+
+
+def test_tool_risk_level_requires_enum():
+    class StringRiskLevelTool(FakeTool):
+        risk_level = "low"
+
+    registry = ToolRegistry()
+
+    with pytest.raises(
+        ToolRegistryError,
+        match="must define a valid risk level",
+    ):
+        registry.register(
+            StringRiskLevelTool()
+        )

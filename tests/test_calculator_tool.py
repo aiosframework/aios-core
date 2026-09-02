@@ -148,3 +148,21 @@ def test_calculator_runs_through_tool_service():
             "operation": "multiply",
         },
     )
+
+
+def test_calculator_has_trusted_metadata():
+    from src.tools.base import (
+        ToolCategory,
+        ToolRiskLevel,
+    )
+
+    tool = CalculatorTool()
+
+    assert (
+        tool.category
+        is ToolCategory.COMPUTE
+    )
+    assert (
+        tool.risk_level
+        is ToolRiskLevel.LOW
+    )

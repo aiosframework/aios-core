@@ -3,9 +3,11 @@ from typing import ClassVar
 import pytest
 
 from src.tools.base import (
+    ToolCategory,
     ToolError,
     ToolRequest,
     ToolResult,
+    ToolRiskLevel,
 )
 from src.tools.policy import (
     StaticToolPolicy,
@@ -33,6 +35,8 @@ def allow_policy(
 class SuccessfulTool:
     name = "calculator"
     description = "Returns a deterministic result."
+    category = ToolCategory.COMPUTE
+    risk_level = ToolRiskLevel.LOW
     parameters: ClassVar[dict[str, object]] = {
         "type": "object",
         "properties": {
@@ -61,6 +65,8 @@ class SuccessfulTool:
 class FailingTool:
     name = "failing"
     description = "Always fails."
+    category = ToolCategory.COMPUTE
+    risk_level = ToolRiskLevel.LOW
     parameters: ClassVar[dict[str, object]] = {
         "type": "object",
     }
@@ -77,6 +83,8 @@ class FailingTool:
 class InvalidResultTool:
     name = "invalid-result"
     description = "Returns an invalid result."
+    category = ToolCategory.COMPUTE
+    risk_level = ToolRiskLevel.LOW
     parameters: ClassVar[dict[str, object]] = {
         "type": "object",
     }
@@ -91,6 +99,8 @@ class InvalidResultTool:
 class BrokenTool:
     name = "broken"
     description = "Raises a programming error."
+    category = ToolCategory.COMPUTE
+    risk_level = ToolRiskLevel.LOW
     parameters: ClassVar[dict[str, object]] = {
         "type": "object",
     }
