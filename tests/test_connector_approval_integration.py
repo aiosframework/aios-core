@@ -1,3 +1,4 @@
+import inspect
 from dataclasses import replace
 from datetime import (
     UTC,
@@ -8,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 
+import src.connectors.https_api as https_module
 from src.approvals.base import (
     ApprovalConsumptionError,
     ApprovalDecisionError,
@@ -42,6 +44,7 @@ from src.tools.base import (
 from src.tools.policy import (
     ToolPolicyDecision,
 )
+from src.tools.runtime import build_tool_runtime
 from src.tools.security_contract import (
     build_tool_security_contract,
 )
@@ -408,3 +411,454 @@ def test_connector_failure_consumes_approval_before_side_effect_retry():
                 approval_id=approval_id,
             ),
         )
+
+
+# -----------------------------------------------------------------
+# HTTPS credential + approval E2E.
+# DNS and transport are synthetic.
+# -----------------------------------------------------------------
+
+
+def _approve_fake_repository(
+    repository,
+    approval_id,
+    subject,
+):
+    method = repository.approve
+
+    parameters = inspect.signature(method).parameters.values()
+
+    positional = []
+    keyword = {}
+
+    principal = Principal(
+        subject=subject,
+        roles=frozenset({"operator"}),
+    )
+
+    for parameter in parameters:
+        name = parameter.name.lower()
+
+        if parameter.kind in (
+            inspect.Parameter.VAR_POSITIONAL,
+            inspect.Parameter.VAR_KEYWORD,
+        ):
+            continue
+
+        if ("approval" in name and "id" in name) or name == "id":
+            value = approval_id
+
+        elif "principal" in name:
+            value = principal
+
+        elif any(
+            token in name
+            for token in (
+                "subject",
+                "approver",
+                "decided_by",
+                "actor",
+            )
+        ):
+            value = subject
+
+        elif parameter.default is not inspect.Parameter.empty:
+            continue
+
+        else:
+            raise AssertionError(f"Unsupported fake approval parameter: {parameter.name}")
+
+        if parameter.kind in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        ):
+            positional.append(value)
+
+        elif parameter.kind is inspect.Parameter.KEYWORD_ONLY:
+            keyword[parameter.name] = value
+
+    return method(
+        *positional,
+        **keyword,
+    )
+
+
+def test_https_bearer_approval_e2e(
+    monkeypatch,
+):
+    secret = "synthetic-server-token"
+
+    resolver_calls = []
+    connections = []
+
+    class FakeResponse:
+        status = 200
+
+        @staticmethod
+        def getheader(name):
+            if name == "Content-Type":
+                return "application/json"
+
+            return None
+
+        @staticmethod
+        def read(amount):
+            return b'{"ok":true}'[:amount]
+
+    class FakeConnection:
+        def __init__(
+            self,
+            *,
+            host,
+            resolved_ip,
+            timeout,
+        ):
+            self.host = host
+            self.resolved_ip = resolved_ip
+            self.timeout = timeout
+            self.requests = []
+            self.closed = False
+
+            connections.append(self)
+
+        def request(
+            self,
+            method,
+            target,
+            *,
+            headers,
+        ):
+            self.requests.append(
+                (
+                    method,
+                    target,
+                    dict(headers),
+                )
+            )
+
+        @staticmethod
+        def getresponse():
+            return FakeResponse()
+
+        def close(self):
+            self.closed = True
+
+    def fake_resolve(
+        host,
+        port,
+    ):
+        resolver_calls.append(
+            (
+                host,
+                port,
+            )
+        )
+
+        return "93.184.216.34"
+
+    monkeypatch.setattr(
+        https_module,
+        "_resolve_public_ip",
+        fake_resolve,
+    )
+
+    monkeypatch.setattr(
+        https_module,
+        "_PinnedHTTPSConnection",
+        FakeConnection,
+    )
+
+    approvals = FakeApprovalRepository()
+
+    runtime = build_tool_runtime(
+        filesystem_enabled=False,
+        filesystem_root=None,
+        filesystem_max_read_bytes=65536,
+        https_enabled=True,
+        https_name="https-e2e",
+        https_description=("Synthetic HTTPS E2E."),
+        https_base_url=("https://api.example.com/v1"),
+        https_allowed_hosts=("api.example.com"),
+        https_timeout_seconds=5.0,
+        https_max_response_bytes=1024,
+        https_bearer_token=secret,
+        approval_repository_instance=(approvals),
+    )
+
+    principal = Principal(
+        subject="https-e2e-operator",
+        roles=frozenset({"operator"}),
+    )
+
+    arguments = {
+        "path": "items",
+        "query": {
+            "limit": "10",
+        },
+    }
+
+    connector = runtime.connector_registry.get("https-e2e")
+
+    runtime.connector_lifecycle.start()
+
+    try:
+        with pytest.raises(
+            ToolApprovalRequiredError,
+        ) as required:
+            runtime.tool_service.run(
+                "https-e2e",
+                ToolRequest(
+                    arguments=arguments,
+                    principal=principal,
+                    session_id=("https-e2e-session"),
+                    context={
+                        "headers": {
+                            "Authorization": ("Bearer attacker"),
+                        },
+                        "url": ("https://evil.example"),
+                        "is_admin": True,
+                    },
+                ),
+            )
+
+        approval_id = required.value.approval_id
+
+        # No DNS/transport before approval.
+        assert resolver_calls == []
+        assert connections == []
+
+        assert secret not in repr(approvals.records[approval_id])
+
+        _approve_fake_repository(
+            approvals,
+            approval_id,
+            "https-e2e-approver",
+        )
+
+        approved_request = ToolRequest(
+            arguments=arguments,
+            principal=principal,
+            session_id=("https-e2e-session"),
+            approval_id=approval_id,
+            context={
+                "headers": {
+                    "Authorization": ("Bearer attacker"),
+                },
+                "url": ("https://evil.example"),
+            },
+        )
+
+        result = runtime.tool_service.run(
+            "https-e2e",
+            approved_request,
+        )
+
+        assert result.output == {
+            "status": 200,
+            "content_type": ("application/json"),
+            "text": '{"ok":true}',
+        }
+
+        assert resolver_calls == [
+            (
+                "api.example.com",
+                443,
+            )
+        ]
+
+        assert len(connections) == 1
+
+        connection = connections[0]
+
+        assert connection.resolved_ip == "93.184.216.34"
+
+        assert connection.requests == [
+            (
+                "GET",
+                "/v1/items?limit=10",
+                {
+                    "Authorization": ("Bearer " + secret),
+                },
+            )
+        ]
+
+        assert "Bearer attacker" not in repr(connection.requests)
+
+        assert secret not in repr(result.output)
+
+        assert approvals.records[approval_id].status.value == "consumed"
+
+        # Replay must fail before any
+        # second DNS/transport action.
+        with pytest.raises(
+            ToolAuthorizationError,
+        ):
+            runtime.tool_service.run(
+                "https-e2e",
+                approved_request,
+            )
+
+        assert len(resolver_calls) == 1
+
+        assert len(connections) == 1
+
+    finally:
+        runtime.connector_lifecycle.close()
+
+    assert connector.started is False
+
+    registration = next(
+        item for item in runtime.tool_security_registrations if item.tool.name == "https-e2e"
+    )
+
+    metadata = (
+        registration.tool.name,
+        registration.tool.description,
+        str(registration.tool.parameters),
+        registration.required_capability.value,
+        registration.decision.value,
+    )
+
+    assert all(secret not in value for value in metadata)
+
+
+def test_https_bearer_execution_error_does_not_leak_secret(
+    monkeypatch,
+):
+    secret = "synthetic-error-secret"
+
+    connections = []
+
+    class FakeFailureResponse:
+        status = 500
+
+        @staticmethod
+        def getheader(name):
+            return None
+
+        @staticmethod
+        def read(amount):
+            return b"upstream failure"[:amount]
+
+    class FakeFailureConnection:
+        def __init__(
+            self,
+            *,
+            host,
+            resolved_ip,
+            timeout,
+        ):
+            self.requests = []
+            connections.append(self)
+
+        def request(
+            self,
+            method,
+            target,
+            *,
+            headers,
+        ):
+            self.requests.append(
+                (
+                    method,
+                    target,
+                    dict(headers),
+                )
+            )
+
+        @staticmethod
+        def getresponse():
+            return FakeFailureResponse()
+
+        @staticmethod
+        def close():
+            return None
+
+    monkeypatch.setattr(
+        https_module,
+        "_resolve_public_ip",
+        lambda host, port: "93.184.216.34",
+    )
+
+    monkeypatch.setattr(
+        https_module,
+        "_PinnedHTTPSConnection",
+        FakeFailureConnection,
+    )
+
+    approvals = FakeApprovalRepository()
+
+    runtime = build_tool_runtime(
+        filesystem_enabled=False,
+        filesystem_root=None,
+        filesystem_max_read_bytes=65536,
+        https_enabled=True,
+        https_name="https-error-e2e",
+        https_description=("Synthetic HTTPS error E2E."),
+        https_base_url=("https://api.example.com"),
+        https_allowed_hosts=("api.example.com"),
+        https_timeout_seconds=5.0,
+        https_max_response_bytes=1024,
+        https_bearer_token=secret,
+        approval_repository_instance=(approvals),
+    )
+
+    principal = Principal(
+        subject="https-error-operator",
+        roles=frozenset({"operator"}),
+    )
+
+    arguments = {
+        "path": "failure",
+    }
+
+    runtime.connector_lifecycle.start()
+
+    try:
+        with pytest.raises(
+            ToolApprovalRequiredError,
+        ) as required:
+            runtime.tool_service.run(
+                "https-error-e2e",
+                ToolRequest(
+                    arguments=arguments,
+                    principal=principal,
+                    session_id=("https-error-session"),
+                ),
+            )
+
+        approval_id = required.value.approval_id
+
+        assert connections == []
+
+        _approve_fake_repository(
+            approvals,
+            approval_id,
+            "https-error-approver",
+        )
+
+        with pytest.raises(
+            ToolExecutionError,
+        ) as execution:
+            runtime.tool_service.run(
+                "https-error-e2e",
+                ToolRequest(
+                    arguments=arguments,
+                    principal=principal,
+                    session_id=("https-error-session"),
+                    approval_id=(approval_id),
+                ),
+            )
+
+        assert secret not in str(execution.value)
+
+        assert len(connections) == 1
+
+        assert connections[0].requests[0][2]["Authorization"] == "Bearer " + secret
+
+        assert approvals.records[approval_id].status.value == "consumed"
+
+        assert secret not in repr(approvals.records[approval_id])
+
+    finally:
+        runtime.connector_lifecycle.close()
