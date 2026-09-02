@@ -428,3 +428,41 @@ def test_tools_lists_registered_tools():
             }
         ]
     }
+
+
+def test_run_agent_approval_required_maps_to_409(
+    monkeypatch,
+):
+    from src.core.engine import (
+        AIEngineApprovalRequiredError,
+    )
+
+    def require_approval(
+        agent_name: str,
+        message: str,
+        session_id: str | None = None,
+        context=None,
+    ):
+        raise AIEngineApprovalRequiredError(
+            "Tool execution requires approval."
+        )
+
+    monkeypatch.setattr(
+        engine,
+        "run_agent",
+        require_approval,
+    )
+
+    response = client.post(
+        "/agents/assistant/run",
+        json={
+            "message": "calculate",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": (
+            "Tool execution requires approval."
+        )
+    }
