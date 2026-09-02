@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     APPROVAL_TTL_SECONDS: int = 900
     APPROVAL_RETENTION_SECONDS: int = 2592000
 
+    FILESYSTEM_CONNECTOR_ENABLED: bool = False
+    FILESYSTEM_CONNECTOR_ROOT: str | None = None
+    FILESYSTEM_MAX_READ_BYTES: int = 65536
+
     LITELLM_URL: str = "http://localhost:4000"
     LITELLM_MASTER_KEY: str
     LITELLM_MODEL: str = "aios-free"

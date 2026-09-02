@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -45,12 +46,29 @@ from src.core.models import (
 from src.core.settings import settings
 from src.llm.router import model_router
 from src.security.base import Principal
-from src.tools.runtime import tool_registry
+from src.tools.runtime import (
+    connector_lifecycle,
+    tool_registry,
+)
+
+
+@asynccontextmanager
+async def lifespan(
+    _app: FastAPI,
+):
+    connector_lifecycle.start()
+
+    try:
+        yield
+    finally:
+        connector_lifecycle.close()
+
 
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     description="Artificial Intelligence Operating System",
+    lifespan=lifespan,
 )
 
 
