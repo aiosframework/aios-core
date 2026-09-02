@@ -12,6 +12,7 @@ class Capability(str, Enum):
     TOOL_EXECUTE = "tool.execute"
     APPROVAL_DECIDE = "approval.decide"
     APPROVAL_READ = "approval.read"
+    APPROVAL_MAINTAIN = "approval.maintain"
 
 
 ROLE_CAPABILITIES: dict[

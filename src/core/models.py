@@ -97,3 +97,8 @@ class ApprovalAuditItem(BaseModel):
 
 class ApprovalsResponse(BaseModel):
     approvals: list[ApprovalAuditItem]
+
+
+class ApprovalCleanupResponse(BaseModel):
+    deleted: int
+    retention_seconds: int

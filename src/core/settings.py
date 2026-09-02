@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     API_AUTH_ROLES: str = ""
 
     APPROVAL_TTL_SECONDS: int = 900
+    APPROVAL_RETENTION_SECONDS: int = 2592000
 
     LITELLM_URL: str = "http://localhost:4000"
     LITELLM_MASTER_KEY: str

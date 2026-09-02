@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from src.agents.runtime import agent_registry
 from src.api.dependencies import (
     agent_principal,
+    approval_maintenance_principal,
     approval_principal,
     approval_read_principal,
     chat_principal,
@@ -31,6 +32,7 @@ from src.core.models import (
     AgentRunRequest,
     AgentRunResponse,
     AgentsResponse,
+    ApprovalCleanupResponse,
     ApprovalsResponse,
     ChatRequest,
     ChatResponse,
@@ -377,4 +379,35 @@ def list_approvals(
             }
             for approval in approvals
         ]
+    }
+
+
+@app.post(
+    "/approvals/cleanup",
+    response_model=ApprovalCleanupResponse,
+)
+def cleanup_approvals(
+    principal: Annotated[
+        Principal,
+        Depends(approval_maintenance_principal),
+    ],
+):
+    try:
+        deleted = approval_repository.purge_terminal(
+            retention_seconds=(settings.APPROVAL_RETENTION_SECONDS)
+        )
+    except ApprovalValidationError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=("Approval maintenance configuration is invalid."),
+        ) from exc
+    except ApprovalRepositoryError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=("Approval service is unavailable."),
+        ) from exc
+
+    return {
+        "deleted": deleted,
+        "retention_seconds": (settings.APPROVAL_RETENTION_SECONDS),
     }

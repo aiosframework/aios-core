@@ -97,3 +97,6 @@ approval_principal = require_api_capability(Capability.APPROVAL_DECIDE)
 
 
 approval_read_principal = require_api_capability(Capability.APPROVAL_READ)
+
+
+approval_maintenance_principal = require_api_capability(Capability.APPROVAL_MAINTAIN)
