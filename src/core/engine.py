@@ -18,6 +18,7 @@ from src.core.settings import settings
 from src.llm.gateway import LLMGatewayError, llm_gateway
 from src.llm.router import ModelRoutingError, model_router
 from src.memory.runtime import memory_store
+from src.security.base import Principal
 from src.sessions.conversation_service import (
     ConversationService,
     ConversationServiceError,
@@ -215,6 +216,7 @@ class AIEngine:
         message: str,
         session_id: str | None = None,
         context: Mapping[str, object] | None = None,
+        principal: Principal | None = None,
     ) -> dict[str, object]:
         normalized_agent_name = agent_name.strip()
 
@@ -226,6 +228,7 @@ class AIEngine:
         request = AgentRequest(
             message=message,
             session_id=session_id,
+            principal=principal,
             context=(
                 {}
                 if context is None
