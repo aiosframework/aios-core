@@ -3,6 +3,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol
 
+from src.security.base import Principal
+
 
 class ToolCategory(str, Enum):
     COMPUTE = "compute"
@@ -23,6 +25,7 @@ class ToolRequest:
     arguments: Mapping[str, object] = field(
         default_factory=dict
     )
+    principal: Principal | None = None
     context: Mapping[str, object] = field(
         default_factory=dict
     )
