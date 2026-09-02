@@ -2,12 +2,15 @@ from src.approvals.runtime import approval_repository
 from src.security.authorization import (
     Capability,
 )
+from src.tools.base import ToolRiskLevel
 from src.tools.calculator import CalculatorTool
 from src.tools.observability import (
     LoggingToolExecutionObserver,
 )
 from src.tools.policy import (
+    ExplicitToolCapabilityPolicy,
     MetadataToolPolicy,
+    MinimumApprovalRiskPolicy,
     RoleCapabilityToolPolicy,
     ToolPolicyDecision,
 )
@@ -23,10 +26,18 @@ tool_execution_observer = LoggingToolExecutionObserver()
 
 
 tool_policy = RoleCapabilityToolPolicy(
-    MetadataToolPolicy(
-        tool_decisions={
-            "calculator": (ToolPolicyDecision.ALLOW),
-        }
+    ExplicitToolCapabilityPolicy(
+        MinimumApprovalRiskPolicy(
+            MetadataToolPolicy(
+                tool_decisions={
+                    "calculator": (ToolPolicyDecision.ALLOW),
+                }
+            ),
+            minimum_approval_risk=(ToolRiskLevel.MEDIUM),
+        ),
+        tool_capabilities={
+            "calculator": (Capability.TOOL_COMPUTE),
+        },
     ),
     required_capability=(Capability.TOOL_EXECUTE),
 )

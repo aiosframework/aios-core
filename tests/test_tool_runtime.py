@@ -102,7 +102,7 @@ def test_runtime_preserves_fail_closed_metadata_policy():
 
     assert unconfigured.decision is ToolPolicyDecision.DENY
 
-    assert unconfigured.source is ToolPolicyDecisionSource.DEFAULT
+    assert unconfigured.source is ToolPolicyDecisionSource.CAPABILITY
 
 
 def test_runtime_calculator_requires_operator_principal():

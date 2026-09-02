@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol
+from typing import ClassVar, Protocol
 
 from src.security.authorization import (
     Capability,
@@ -277,3 +277,117 @@ class RoleCapabilityToolPolicy:
             )
 
         return self._policy.evaluate(tool)
+
+
+class ExplicitToolCapabilityPolicy:
+    def __init__(
+        self,
+        policy: ToolPolicy,
+        *,
+        tool_capabilities: dict[
+            str,
+            Capability,
+        ]
+        | None = None,
+    ):
+        normalized: dict[
+            str,
+            Capability,
+        ] = {}
+
+        for name, capability in (tool_capabilities or {}).items():
+            if not isinstance(
+                name,
+                str,
+            ):
+                raise ToolPolicyConfigurationError("tool capability name must be a string.")
+
+            key = name.strip().lower()
+
+            if not key:
+                raise ToolPolicyConfigurationError("tool capability name must not be empty.")
+
+            if not isinstance(
+                capability,
+                Capability,
+            ):
+                raise ToolPolicyConfigurationError("tool capability must be a Capability.")
+
+            if key in normalized:
+                raise ToolPolicyConfigurationError("duplicate normalized tool capability name.")
+
+            normalized[key] = capability
+
+        self._policy = policy
+        self._tool_capabilities = normalized
+
+    def evaluate(
+        self,
+        tool: ToolPolicyInput,
+    ) -> ToolPolicyResult:
+        normalized = tool.name.strip().lower()
+
+        required = self._tool_capabilities.get(normalized)
+
+        if required is None:
+            return _result_for_decision(
+                ToolPolicyDecision.DENY,
+                ToolPolicyDecisionSource.CAPABILITY,
+            )
+
+        principal = tool.principal
+
+        if principal is None or not principal_has_capability(
+            principal,
+            required,
+        ):
+            return _result_for_decision(
+                ToolPolicyDecision.DENY,
+                ToolPolicyDecisionSource.CAPABILITY,
+            )
+
+        return self._policy.evaluate(tool)
+
+
+class MinimumApprovalRiskPolicy:
+    _RISK_ORDER: ClassVar[dict[ToolRiskLevel, int]] = {
+        ToolRiskLevel.LOW: 0,
+        ToolRiskLevel.MEDIUM: 1,
+        ToolRiskLevel.HIGH: 2,
+    }
+
+    def __init__(
+        self,
+        policy: ToolPolicy,
+        *,
+        minimum_approval_risk: (ToolRiskLevel) = ToolRiskLevel.MEDIUM,
+    ):
+        if not isinstance(
+            minimum_approval_risk,
+            ToolRiskLevel,
+        ):
+            raise ToolPolicyConfigurationError("minimum approval risk must be a ToolRiskLevel.")
+
+        self._policy = policy
+        self._minimum_approval_risk = minimum_approval_risk
+
+    def evaluate(
+        self,
+        tool: ToolPolicyInput,
+    ) -> ToolPolicyResult:
+        result = self._policy.evaluate(tool)
+
+        if result.decision is not ToolPolicyDecision.ALLOW:
+            return result
+
+        tool_risk = self._RISK_ORDER[tool.risk_level]
+
+        approval_floor = self._RISK_ORDER[self._minimum_approval_risk]
+
+        if tool_risk < approval_floor:
+            return result
+
+        return _result_for_decision(
+            ToolPolicyDecision.APPROVAL_REQUIRED,
+            ToolPolicyDecisionSource.RISK,
+        )
