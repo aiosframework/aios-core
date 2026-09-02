@@ -70,3 +70,12 @@ class AgentRunRequest(BaseModel):
 class AgentRunResponse(BaseModel):
     response: str
     metadata: dict[str, object]
+
+
+class ToolSummary(BaseModel):
+    name: str
+    description: str
+
+
+class ToolsResponse(BaseModel):
+    tools: list[ToolSummary]

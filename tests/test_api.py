@@ -411,3 +411,20 @@ def test_run_agent_rejects_empty_message():
     )
 
     assert response.status_code == 422
+
+
+def test_tools_lists_registered_tools():
+    response = client.get("/tools")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "tools": [
+            {
+                "name": "calculator",
+                "description": (
+                    "Performs basic arithmetic "
+                    "operations on two numbers."
+                ),
+            }
+        ]
+    }

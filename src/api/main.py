@@ -18,9 +18,11 @@ from src.core.models import (
     RoutingProfilesResponse,
     SessionClearResponse,
     SessionMessagesResponse,
+    ToolsResponse,
 )
 from src.core.settings import settings
 from src.llm.router import model_router
+from src.tools.runtime import tool_registry
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -78,6 +80,26 @@ def chat(request: ChatRequest):
 def agents():
     return {
         "agents": agent_registry.names()
+    }
+
+
+@app.get(
+    "/tools",
+    response_model=ToolsResponse,
+)
+def tools():
+    return {
+        "tools": [
+            {
+                "name": name,
+                "description": (
+                    tool_registry
+                    .get(name)
+                    .description
+                ),
+            }
+            for name in tool_registry.names()
+        ]
     }
 
 
