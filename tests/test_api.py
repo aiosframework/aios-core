@@ -12,7 +12,10 @@ client = TestClient(app)
 
 
 def _authenticated_test_principal():
-    return Principal(subject="test-operator")
+    return Principal(
+        subject="test-operator",
+        roles=frozenset({"operator"}),
+    )
 
 
 app.dependency_overrides[authenticated_principal] = _authenticated_test_principal

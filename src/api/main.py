@@ -4,7 +4,10 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
 from src.agents.runtime import agent_registry
-from src.api.dependencies import authenticated_principal
+from src.api.dependencies import (
+    authenticated_principal,
+    inventory_principal,
+)
 from src.core.engine import (
     AIEngineApprovalRequiredError,
     AIEngineAuthorizationError,
@@ -98,7 +101,7 @@ def chat(
 @app.get(
     "/agents",
     response_model=AgentsResponse,
-    dependencies=[Depends(authenticated_principal)],
+    dependencies=[Depends(inventory_principal)],
 )
 def agents():
     return {"agents": agent_registry.names()}
@@ -107,7 +110,7 @@ def agents():
 @app.get(
     "/tools",
     response_model=ToolsResponse,
-    dependencies=[Depends(authenticated_principal)],
+    dependencies=[Depends(inventory_principal)],
 )
 def tools():
     return {
@@ -166,7 +169,7 @@ def run_agent(
 @app.get(
     "/routing/profiles",
     response_model=RoutingProfilesResponse,
-    dependencies=[Depends(authenticated_principal)],
+    dependencies=[Depends(inventory_principal)],
 )
 def routing_profiles():
     return {

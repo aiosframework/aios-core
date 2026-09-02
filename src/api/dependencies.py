@@ -1,6 +1,8 @@
+from enum import Enum
 from typing import Annotated
 
 from fastapi import (
+    Depends,
     HTTPException,
     Security,
 )
@@ -21,9 +23,7 @@ from src.security.static_token import (
     AuthenticationConfigurationError,
 )
 
-_bearer = HTTPBearer(
-    auto_error=False
-)
+_bearer = HTTPBearer(auto_error=False)
 
 
 def authenticated_principal(
@@ -32,11 +32,7 @@ def authenticated_principal(
         Security(_bearer),
     ],
 ) -> Principal:
-    credential = (
-        None
-        if credentials is None
-        else credentials.credentials
-    )
+    credential = None if credentials is None else credentials.credentials
 
     try:
         authenticator = build_authenticator()
@@ -50,9 +46,7 @@ def authenticated_principal(
         ) from exc
 
     try:
-        return authenticator.authenticate(
-            credential
-        )
+        return authenticator.authenticate(credential)
     except AuthenticationError as exc:
         raise HTTPException(
             status_code=401,
@@ -61,3 +55,50 @@ def authenticated_principal(
                 "WWW-Authenticate": "Bearer",
             },
         ) from exc
+
+
+class APICapability(str, Enum):
+    INVENTORY_READ = "inventory.read"
+
+
+API_ROLE_CAPABILITIES = {
+    "operator": frozenset(
+        {
+            APICapability.INVENTORY_READ,
+        }
+    ),
+}
+
+
+def principal_has_api_capability(
+    principal: Principal,
+    capability: APICapability,
+) -> bool:
+    for role in principal.roles:
+        capabilities = API_ROLE_CAPABILITIES.get(
+            role.strip().lower(),
+            frozenset(),
+        )
+
+        if capability in capabilities:
+            return True
+
+    return False
+
+
+def inventory_principal(
+    principal: Annotated[
+        Principal,
+        Depends(authenticated_principal),
+    ],
+) -> Principal:
+    if not principal_has_api_capability(
+        principal,
+        APICapability.INVENTORY_READ,
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Operation is not authorized.",
+        )
+
+    return principal
