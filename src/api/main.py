@@ -5,8 +5,11 @@ from fastapi.responses import JSONResponse
 
 from src.agents.runtime import agent_registry
 from src.api.dependencies import (
-    authenticated_principal,
+    agent_principal,
+    chat_principal,
     inventory_principal,
+    session_delete_principal,
+    session_read_principal,
 )
 from src.core.engine import (
     AIEngineApprovalRequiredError,
@@ -65,13 +68,12 @@ def health():
 @app.post(
     "/chat",
     response_model=ChatResponse,
-    dependencies=[Depends(authenticated_principal)],
 )
 def chat(
     request: ChatRequest,
     principal: Annotated[
         Principal,
-        Depends(authenticated_principal),
+        Depends(chat_principal),
     ],
 ):
     try:
@@ -133,7 +135,7 @@ def run_agent(
     request: AgentRunRequest,
     principal: Annotated[
         Principal,
-        Depends(authenticated_principal),
+        Depends(agent_principal),
     ],
 ):
     try:
@@ -180,13 +182,12 @@ def routing_profiles():
 @app.get(
     "/sessions/{session_id}/messages",
     response_model=SessionMessagesResponse,
-    dependencies=[Depends(authenticated_principal)],
 )
 def session_messages(
     session_id: str,
     principal: Annotated[
         Principal,
-        Depends(authenticated_principal),
+        Depends(session_read_principal),
     ],
 ):
     try:
@@ -214,13 +215,12 @@ def session_messages(
 @app.delete(
     "/sessions/{session_id}",
     response_model=SessionClearResponse,
-    dependencies=[Depends(authenticated_principal)],
 )
 def clear_session(
     session_id: str,
     principal: Annotated[
         Principal,
-        Depends(authenticated_principal),
+        Depends(session_delete_principal),
     ],
 ):
     try:
