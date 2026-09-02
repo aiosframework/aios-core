@@ -1,14 +1,31 @@
+from src.tools.base import (
+    ToolCategory,
+    ToolRiskLevel,
+)
 from src.tools.policy import (
     DenyAllToolPolicy,
     StaticToolPolicy,
     ToolPolicyDecision,
+    ToolPolicyInput,
 )
+
+
+def policy_input(
+    name: str,
+) -> ToolPolicyInput:
+    return ToolPolicyInput(
+        name=name,
+        category=ToolCategory.COMPUTE,
+        risk_level=ToolRiskLevel.LOW,
+    )
 
 
 def test_deny_all_policy_denies_tool():
     result = (
         DenyAllToolPolicy()
-        .evaluate("calculator")
+        .evaluate(
+            policy_input("calculator")
+        )
     )
 
     assert (
@@ -28,7 +45,7 @@ def test_static_policy_allows_configured_tool():
     )
 
     result = policy.evaluate(
-        "CALCULATOR"
+        policy_input("CALCULATOR")
     )
 
     assert (
@@ -48,7 +65,7 @@ def test_static_policy_denies_unconfigured_tool():
     )
 
     result = policy.evaluate(
-        "filesystem"
+        policy_input("filesystem")
     )
 
     assert (
@@ -67,7 +84,7 @@ def test_static_policy_can_require_approval():
     )
 
     result = policy.evaluate(
-        "browser"
+        policy_input("browser")
     )
 
     assert (

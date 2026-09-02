@@ -2,6 +2,7 @@ import logging
 from time import perf_counter
 
 from src.tools.base import (
+    Tool,
     ToolError,
     ToolRequest,
     ToolResult,
@@ -14,6 +15,7 @@ from src.tools.policy import (
     DenyAllToolPolicy,
     ToolPolicy,
     ToolPolicyDecision,
+    ToolPolicyInput,
 )
 from src.tools.registry import (
     ToolRegistry,
@@ -94,10 +96,16 @@ class ToolService:
 
     def _authorize(
         self,
-        tool_name: str,
+        tool: Tool,
     ) -> None:
+        policy_input = ToolPolicyInput(
+            name=tool.name.strip().lower(),
+            category=tool.category,
+            risk_level=tool.risk_level,
+        )
+
         result = self.policy.evaluate(
-            tool_name
+            policy_input
         )
 
         if (
@@ -148,7 +156,7 @@ class ToolService:
                 ) from exc
 
             self._authorize(
-                normalized_name
+                tool
             )
 
             try:

@@ -12,6 +12,8 @@ from src.tools.base import (
 from src.tools.policy import (
     StaticToolPolicy,
     ToolPolicyDecision,
+    ToolPolicyInput,
+    ToolPolicyResult,
 )
 from src.tools.registry import ToolRegistry
 from src.tools.service import (
@@ -297,3 +299,61 @@ def test_request_context_cannot_bypass_required_approval():
                 },
             ),
         )
+
+
+def test_policy_input_uses_registered_tool_metadata():
+    class RecordingPolicy:
+        def __init__(self):
+            self.inputs: list[
+                ToolPolicyInput
+            ] = []
+
+        def evaluate(
+            self,
+            tool: ToolPolicyInput,
+        ) -> ToolPolicyResult:
+            self.inputs.append(tool)
+
+            return ToolPolicyResult(
+                decision=(
+                    ToolPolicyDecision.ALLOW
+                )
+            )
+
+    registry = ToolRegistry()
+    registry.register(
+        SuccessfulTool()
+    )
+
+    policy = RecordingPolicy()
+
+    service = ToolService(
+        registry,
+        policy=policy,
+    )
+
+    result = service.run(
+        "CALCULATOR",
+        ToolRequest(
+            arguments={
+                "value": 21,
+            },
+            context={
+                "name": "filesystem",
+                "category": "filesystem",
+                "risk_level": "high",
+                "approved": True,
+                "is_admin": True,
+            },
+        ),
+    )
+
+    assert result.output == 42
+
+    assert policy.inputs == [
+        ToolPolicyInput(
+            name="calculator",
+            category=ToolCategory.COMPUTE,
+            risk_level=ToolRiskLevel.LOW,
+        )
+    ]

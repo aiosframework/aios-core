@@ -2,11 +2,23 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
 
+from src.tools.base import (
+    ToolCategory,
+    ToolRiskLevel,
+)
+
 
 class ToolPolicyDecision(str, Enum):
     ALLOW = "allow"
     DENY = "deny"
     APPROVAL_REQUIRED = "approval_required"
+
+
+@dataclass(frozen=True)
+class ToolPolicyInput:
+    name: str
+    category: ToolCategory
+    risk_level: ToolRiskLevel
 
 
 @dataclass(frozen=True)
@@ -18,14 +30,14 @@ class ToolPolicyResult:
 class ToolPolicy(Protocol):
     def evaluate(
         self,
-        tool_name: str,
+        tool: ToolPolicyInput,
     ) -> ToolPolicyResult: ...
 
 
 class DenyAllToolPolicy:
     def evaluate(
         self,
-        tool_name: str,
+        tool: ToolPolicyInput,
     ) -> ToolPolicyResult:
         return ToolPolicyResult(
             decision=ToolPolicyDecision.DENY,
@@ -48,9 +60,9 @@ class StaticToolPolicy:
 
     def evaluate(
         self,
-        tool_name: str,
+        tool: ToolPolicyInput,
     ) -> ToolPolicyResult:
-        normalized = tool_name.strip().lower()
+        normalized = tool.name.strip().lower()
 
         decision = self._decisions.get(
             normalized,
