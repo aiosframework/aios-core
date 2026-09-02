@@ -1,3 +1,4 @@
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +21,10 @@ class Settings(BaseSettings):
 
     QDRANT_HOST: str = "localhost"
     QDRANT_PORT: int = 6333
+
+    API_AUTH_TOKEN: SecretStr | None = None
+    API_AUTH_SUBJECT: str = "local-operator"
+    API_AUTH_ROLES: str = ""
 
     LITELLM_URL: str = "http://localhost:4000"
     LITELLM_MASTER_KEY: str
