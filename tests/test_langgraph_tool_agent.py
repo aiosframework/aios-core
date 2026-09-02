@@ -23,15 +23,17 @@ from src.tools.policy import (
 from src.tools.registry import ToolRegistry
 from src.tools.service import ToolService
 
+TEST_PRINCIPAL = Principal(
+    subject="test-operator",
+    roles=frozenset({"operator"}),
+)
+
 
 def allow_policy(
     *tool_names: str,
 ) -> MetadataToolPolicy:
     return MetadataToolPolicy(
-        tool_decisions={
-            name: ToolPolicyDecision.ALLOW
-            for name in tool_names
-        }
+        tool_decisions={name: ToolPolicyDecision.ALLOW for name in tool_names}
     )
 
 
@@ -59,10 +61,7 @@ class FakeGateway:
     ):
         self.calls.append(
             {
-                "messages": [
-                    dict(message)
-                    for message in messages
-                ],
+                "messages": [dict(message) for message in messages],
                 "model": model,
                 "tools": tools,
             }
@@ -79,10 +78,9 @@ class FakeConversationService:
     def load_history(
         self,
         session_id: str,
+        owner_subject=None,
     ):
-        self.load_calls.append(
-            session_id
-        )
+        self.load_calls.append(session_id)
         return []
 
     def persist_turn(
@@ -92,15 +90,14 @@ class FakeConversationService:
         user_content: str,
         assistant_content: str,
         history,
+        owner_subject=None,
     ):
         self.persist_calls.append(
             {
                 "session_id": session_id,
                 "profile": profile,
                 "user_content": user_content,
-                "assistant_content": (
-                    assistant_content
-                ),
+                "assistant_content": (assistant_content),
                 "history": list(history),
             }
         )
@@ -112,18 +109,14 @@ def build_agent(
     max_tool_rounds=3,
 ):
     registry = ToolRegistry()
-    registry.register(
-        CalculatorTool()
-    )
+    registry.register(CalculatorTool())
 
     llm_agent = LLMAgent(
         name="assistant",
         gateway=gateway,
         router=FakeRouter(),
         profile="free",
-        conversation_service=(
-            conversation_service
-        ),
+        conversation_service=(conversation_service),
     )
 
     return LangGraphToolAgent(
@@ -131,13 +124,9 @@ def build_agent(
         agent=llm_agent,
         tool_service=ToolService(
             registry,
-            policy=allow_policy(
-                "calculator"
-            ),
+            policy=allow_policy("calculator"),
         ),
-        tool_adapter=LLMToolAdapter(
-            registry
-        ),
+        tool_adapter=LLMToolAdapter(registry),
         max_tool_rounds=max_tool_rounds,
     )
 
@@ -169,15 +158,9 @@ def test_graph_returns_normal_model_response():
         ]
     )
 
-    agent = build_agent(
-        gateway
-    )
+    agent = build_agent(gateway)
 
-    result = agent.run(
-        AgentRequest(
-            message="hello"
-        )
-    )
+    result = agent.run(AgentRequest(message="hello"))
 
     assert result == AgentResult(
         response="plain response",
@@ -189,10 +172,7 @@ def test_graph_returns_normal_model_response():
     )
 
     assert len(gateway.calls) == 1
-    assert (
-        gateway.calls[0]["tools"][0].name
-        == "calculator"
-    )
+    assert gateway.calls[0]["tools"][0].name == "calculator"
 
 
 def test_graph_executes_tool_and_returns_final_response():
@@ -201,9 +181,7 @@ def test_graph_executes_tool_and_returns_final_response():
             {
                 "model": "aios-free",
                 "response": None,
-                "tool_calls": [
-                    tool_call()
-                ],
+                "tool_calls": [tool_call()],
             },
             {
                 "model": "aios-free",
@@ -212,42 +190,25 @@ def test_graph_executes_tool_and_returns_final_response():
         ]
     )
 
-    agent = build_agent(
-        gateway
-    )
+    agent = build_agent(gateway)
 
-    result = agent.run(
-        AgentRequest(
-            message="What is 6 times 7?"
-        )
-    )
+    result = agent.run(AgentRequest(message="What is 6 times 7?"))
 
     assert result.response == "42"
     assert len(gateway.calls) == 2
 
-    second_messages = (
-        gateway.calls[1]["messages"]
-    )
+    second_messages = gateway.calls[1]["messages"]
 
     assert second_messages[0] == {
         "role": "user",
         "content": "What is 6 times 7?",
     }
 
-    assert (
-        second_messages[1]["role"]
-        == "assistant"
-    )
+    assert second_messages[1]["role"] == "assistant"
 
-    raw_arguments = (
-        second_messages[1]
-        ["tool_calls"][0]
-        ["function"]["arguments"]
-    )
+    raw_arguments = second_messages[1]["tool_calls"][0]["function"]["arguments"]
 
-    assert json.loads(
-        raw_arguments
-    ) == {
+    assert json.loads(raw_arguments) == {
         "operation": "multiply",
         "a": 6,
         "b": 7,
@@ -262,24 +223,18 @@ def test_graph_executes_tool_and_returns_final_response():
 
 
 def test_graph_persists_only_final_turn():
-    conversation = (
-        FakeConversationService()
-    )
+    conversation = FakeConversationService()
 
     gateway = FakeGateway(
         [
             {
                 "model": "aios-free",
                 "response": None,
-                "tool_calls": [
-                    tool_call()
-                ],
+                "tool_calls": [tool_call()],
             },
             {
                 "model": "aios-free",
-                "response": (
-                    "The answer is 42."
-                ),
+                "response": ("The answer is 42."),
             },
         ]
     )
@@ -293,21 +248,18 @@ def test_graph_persists_only_final_turn():
         AgentRequest(
             message="calculate",
             session_id="session-1",
+            principal=TEST_PRINCIPAL,
         )
     )
 
-    assert conversation.load_calls == [
-        "session-1"
-    ]
+    assert conversation.load_calls == ["session-1"]
 
     assert conversation.persist_calls == [
         {
             "session_id": "session-1",
             "profile": "free",
             "user_content": "calculate",
-            "assistant_content": (
-                "The answer is 42."
-            ),
+            "assistant_content": ("The answer is 42."),
             "history": [],
         }
     ]
@@ -332,19 +284,13 @@ def test_graph_maps_tool_failure_to_agent_error():
         ]
     )
 
-    agent = build_agent(
-        gateway
-    )
+    agent = build_agent(gateway)
 
     with pytest.raises(
         AgentError,
         match="division by zero",
     ):
-        agent.run(
-            AgentRequest(
-                message="divide"
-            )
-        )
+        agent.run(AgentRequest(message="divide"))
 
 
 def test_graph_maps_unknown_tool_to_agent_error():
@@ -353,28 +299,18 @@ def test_graph_maps_unknown_tool_to_agent_error():
             {
                 "model": "aios-free",
                 "response": None,
-                "tool_calls": [
-                    tool_call(
-                        name="missing-tool"
-                    )
-                ],
+                "tool_calls": [tool_call(name="missing-tool")],
             }
         ]
     )
 
-    agent = build_agent(
-        gateway
-    )
+    agent = build_agent(gateway)
 
     with pytest.raises(
         AgentError,
         match="tool not registered: missing-tool",
     ):
-        agent.run(
-            AgentRequest(
-                message="use missing tool"
-            )
-        )
+        agent.run(AgentRequest(message="use missing tool"))
 
 
 def test_graph_enforces_maximum_tool_rounds():
@@ -383,20 +319,12 @@ def test_graph_enforces_maximum_tool_rounds():
             {
                 "model": "aios-free",
                 "response": None,
-                "tool_calls": [
-                    tool_call(
-                        call_id="call-1"
-                    )
-                ],
+                "tool_calls": [tool_call(call_id="call-1")],
             },
             {
                 "model": "aios-free",
                 "response": None,
-                "tool_calls": [
-                    tool_call(
-                        call_id="call-2"
-                    )
-                ],
+                "tool_calls": [tool_call(call_id="call-2")],
             },
         ]
     )
@@ -410,11 +338,7 @@ def test_graph_enforces_maximum_tool_rounds():
         AgentError,
         match="Maximum tool rounds exceeded",
     ):
-        agent.run(
-            AgentRequest(
-                message="keep calculating"
-            )
-        )
+        agent.run(AgentRequest(message="keep calculating"))
 
     assert len(gateway.calls) == 2
 
@@ -432,25 +356,19 @@ def test_graph_marks_tool_execution_as_session_scoped():
             self,
             event: ToolExecutionEvent,
         ) -> None:
-            self.events.append(
-                event
-            )
+            self.events.append(event)
 
     observer = RecordingObserver()
 
     registry = ToolRegistry()
-    registry.register(
-        CalculatorTool()
-    )
+    registry.register(CalculatorTool())
 
     gateway = FakeGateway(
         [
             {
                 "model": "aios-free",
                 "response": None,
-                "tool_calls": [
-                    tool_call()
-                ],
+                "tool_calls": [tool_call()],
             },
             {
                 "model": "aios-free",
@@ -464,9 +382,7 @@ def test_graph_marks_tool_execution_as_session_scoped():
         gateway=gateway,
         router=FakeRouter(),
         profile="free",
-        conversation_service=(
-            FakeConversationService()
-        ),
+        conversation_service=(FakeConversationService()),
     )
 
     agent = LangGraphToolAgent(
@@ -475,37 +391,26 @@ def test_graph_marks_tool_execution_as_session_scoped():
         tool_service=ToolService(
             registry,
             observer=observer,
-            policy=allow_policy(
-                "calculator"
-            ),
+            policy=allow_policy("calculator"),
         ),
-        tool_adapter=LLMToolAdapter(
-            registry
-        ),
+        tool_adapter=LLMToolAdapter(registry),
     )
 
     agent.run(
         AgentRequest(
             message="calculate",
             session_id="session-1",
+            principal=TEST_PRINCIPAL,
         )
     )
 
     assert len(observer.events) == 1
-    assert (
-        observer.events[0].tool_name
-        == "calculator"
-    )
-    assert (
-        observer.events[0].session_present
-        is True
-    )
+    assert observer.events[0].tool_name == "calculator"
+    assert observer.events[0].session_present is True
 
 
 def test_graph_context_cannot_bypass_required_approval():
-    class CountingCalculatorTool(
-        CalculatorTool
-    ):
+    class CountingCalculatorTool(CalculatorTool):
         def __init__(self):
             self.run_calls = 0
 
@@ -523,9 +428,7 @@ def test_graph_context_cannot_bypass_required_approval():
             {
                 "model": "aios-free",
                 "response": None,
-                "tool_calls": [
-                    tool_call()
-                ],
+                "tool_calls": [tool_call()],
             }
         ]
     )
@@ -543,17 +446,10 @@ def test_graph_context_cannot_bypass_required_approval():
         tool_service=ToolService(
             registry,
             policy=MetadataToolPolicy(
-                tool_decisions={
-                    "calculator": (
-                        ToolPolicyDecision
-                        .APPROVAL_REQUIRED
-                    )
-                }
+                tool_decisions={"calculator": (ToolPolicyDecision.APPROVAL_REQUIRED)}
             ),
         ),
-        tool_adapter=LLMToolAdapter(
-            registry
-        ),
+        tool_adapter=LLMToolAdapter(registry),
     )
 
     with pytest.raises(
@@ -576,9 +472,7 @@ def test_graph_context_cannot_bypass_required_approval():
 
 
 def test_graph_context_cannot_bypass_denied_tool():
-    class CountingCalculatorTool(
-        CalculatorTool
-    ):
+    class CountingCalculatorTool(CalculatorTool):
         def __init__(self):
             self.run_calls = 0
 
@@ -596,9 +490,7 @@ def test_graph_context_cannot_bypass_denied_tool():
             {
                 "model": "aios-free",
                 "response": None,
-                "tool_calls": [
-                    tool_call()
-                ],
+                "tool_calls": [tool_call()],
             }
         ]
     )
@@ -615,17 +507,9 @@ def test_graph_context_cannot_bypass_denied_tool():
         agent=llm_agent,
         tool_service=ToolService(
             registry,
-            policy=MetadataToolPolicy(
-                tool_decisions={
-                    "calculator": (
-                        ToolPolicyDecision.DENY
-                    )
-                }
-            ),
+            policy=MetadataToolPolicy(tool_decisions={"calculator": (ToolPolicyDecision.DENY)}),
         ),
-        tool_adapter=LLMToolAdapter(
-            registry
-        ),
+        tool_adapter=LLMToolAdapter(registry),
     )
 
     with pytest.raises(
@@ -653,26 +537,20 @@ def test_graph_preserves_tool_approval_required_signal():
             {
                 "model": "aios-free",
                 "response": None,
-                "tool_calls": [
-                    tool_call()
-                ],
+                "tool_calls": [tool_call()],
             }
         ]
     )
 
     registry = ToolRegistry()
-    registry.register(
-        CalculatorTool()
-    )
+    registry.register(CalculatorTool())
 
     llm_agent = LLMAgent(
         name="assistant",
         gateway=gateway,
         router=FakeRouter(),
         profile="free",
-        conversation_service=(
-            FakeConversationService()
-        ),
+        conversation_service=(FakeConversationService()),
     )
 
     agent = LangGraphToolAgent(
@@ -682,16 +560,11 @@ def test_graph_preserves_tool_approval_required_signal():
             registry,
             policy=MetadataToolPolicy(
                 tool_decisions={
-                    "calculator": (
-                        ToolPolicyDecision
-                        .APPROVAL_REQUIRED
-                    ),
+                    "calculator": (ToolPolicyDecision.APPROVAL_REQUIRED),
                 }
             ),
         ),
-        tool_adapter=LLMToolAdapter(
-            registry
-        ),
+        tool_adapter=LLMToolAdapter(registry),
     )
 
     with pytest.raises(
@@ -704,24 +577,21 @@ def test_graph_preserves_tool_approval_required_signal():
             )
         )
 
+
 def test_graph_preserves_tool_authorization_signal():
     from src.agents.base import (
         AgentAuthorizationError,
     )
 
     registry = ToolRegistry()
-    registry.register(
-        CalculatorTool()
-    )
+    registry.register(CalculatorTool())
 
     gateway = FakeGateway(
         [
             {
                 "model": "aios-free",
                 "response": None,
-                "tool_calls": [
-                    tool_call()
-                ],
+                "tool_calls": [tool_call()],
             }
         ]
     )
@@ -731,9 +601,7 @@ def test_graph_preserves_tool_authorization_signal():
         gateway=gateway,
         router=FakeRouter(),
         profile="free",
-        conversation_service=(
-            FakeConversationService()
-        ),
+        conversation_service=(FakeConversationService()),
     )
 
     agent = LangGraphToolAgent(
@@ -743,15 +611,11 @@ def test_graph_preserves_tool_authorization_signal():
             registry,
             policy=MetadataToolPolicy(
                 tool_decisions={
-                    "calculator": (
-                        ToolPolicyDecision.DENY
-                    ),
+                    "calculator": (ToolPolicyDecision.DENY),
                 }
             ),
         ),
-        tool_adapter=LLMToolAdapter(
-            registry
-        ),
+        tool_adapter=LLMToolAdapter(registry),
     )
 
     with pytest.raises(
@@ -765,7 +629,6 @@ def test_graph_preserves_tool_authorization_signal():
         )
 
 
-
 def test_graph_propagates_trusted_principal_to_tool_request(
     monkeypatch,
 ):
@@ -774,9 +637,7 @@ def test_graph_propagates_trusted_principal_to_tool_request(
             {
                 "model": "aios-free",
                 "response": None,
-                "tool_calls": [
-                    tool_call()
-                ],
+                "tool_calls": [tool_call()],
             },
             {
                 "model": "aios-free",
@@ -785,9 +646,7 @@ def test_graph_propagates_trusted_principal_to_tool_request(
         ]
     )
 
-    agent = build_agent(
-        gateway
-    )
+    agent = build_agent(gateway)
 
     captured_requests = []
     original_run = agent.tool_service.run
@@ -798,9 +657,7 @@ def test_graph_propagates_trusted_principal_to_tool_request(
         *,
         session_present=False,
     ):
-        captured_requests.append(
-            request
-        )
+        captured_requests.append(request)
 
         return original_run(
             name,
@@ -844,25 +701,13 @@ def test_graph_propagates_trusted_principal_to_tool_request(
     tool_request = captured_requests[0]
 
     assert tool_request.principal is principal
-    assert (
-        tool_request.principal.subject
-        == "operator-1"
-    )
+    assert tool_request.principal.subject == "operator-1"
     assert tool_request.principal.roles == frozenset(
         {
             "operator",
         }
     )
 
-    assert (
-        tool_request.context
-        == untrusted_context
-    )
-    assert (
-        tool_request.context["subject"]
-        == "spoofed-user"
-    )
-    assert (
-        tool_request.context["approved"]
-        is True
-    )
+    assert tool_request.context == untrusted_context
+    assert tool_request.context["subject"] == "spoofed-user"
+    assert tool_request.context["approved"] is True

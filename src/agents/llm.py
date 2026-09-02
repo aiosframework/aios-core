@@ -62,16 +62,14 @@ class LLMAgent:
         history: list[MemoryMessage] = []
 
         if request.session_id is not None and self.conversation_service is not None:
-            owner_subject = None if request.principal is None else request.principal.subject
+            if request.principal is None:
+                raise AgentAuthorizationError("Authenticated principal is required.")
 
             try:
-                if owner_subject is None:
-                    history = self.conversation_service.load_history(request.session_id)
-                else:
-                    history = self.conversation_service.load_history(
-                        request.session_id,
-                        owner_subject=(owner_subject),
-                    )
+                history = self.conversation_service.load_history(
+                    request.session_id,
+                    owner_subject=(request.principal.subject),
+                )
             except ConversationOwnershipError as exc:
                 raise AgentAuthorizationError(str(exc)) from exc
             except ConversationServiceError as exc:
@@ -130,26 +128,18 @@ class LLMAgent:
         request = context.request
 
         if request.session_id is not None and self.conversation_service is not None:
-            owner_subject = None if request.principal is None else request.principal.subject
+            if request.principal is None:
+                raise AgentAuthorizationError("Authenticated principal is required.")
 
             try:
-                if owner_subject is None:
-                    self.conversation_service.persist_turn(
-                        session_id=(request.session_id),
-                        profile=self.profile,
-                        user_content=request.message,
-                        assistant_content=response,
-                        history=context.history,
-                    )
-                else:
-                    self.conversation_service.persist_turn(
-                        session_id=(request.session_id),
-                        profile=self.profile,
-                        user_content=request.message,
-                        assistant_content=response,
-                        history=context.history,
-                        owner_subject=(owner_subject),
-                    )
+                self.conversation_service.persist_turn(
+                    session_id=request.session_id,
+                    profile=self.profile,
+                    user_content=request.message,
+                    assistant_content=response,
+                    history=context.history,
+                    owner_subject=(request.principal.subject),
+                )
             except ConversationOwnershipError as exc:
                 raise AgentAuthorizationError(str(exc)) from exc
             except ConversationServiceError as exc:

@@ -8,6 +8,12 @@ from src.agents.base import (
 from src.agents.llm import LLMAgent
 from src.llm.gateway import LLMGatewayError
 from src.llm.router import ModelRoutingError
+from src.security.base import Principal
+
+TEST_PRINCIPAL = Principal(
+    subject="test-operator",
+    roles=frozenset({"operator"}),
+)
 
 
 class FakeRouter:
@@ -45,9 +51,7 @@ class FakeGateway:
         messages,
         model=None,
     ):
-        self.calls.append(
-            (messages, model)
-        )
+        self.calls.append((messages, model))
 
         if self.error is not None:
             raise self.error
@@ -73,12 +77,11 @@ def test_llm_agent_routes_and_calls_gateway():
         AgentRequest(
             message="hello",
             session_id="session-1",
+            principal=TEST_PRINCIPAL,
         )
     )
 
-    assert router.profiles == [
-        "free"
-    ]
+    assert router.profiles == ["free"]
 
     assert gateway.calls == [
         (
@@ -103,9 +106,7 @@ def test_llm_agent_routes_and_calls_gateway():
 
 
 def test_llm_agent_uses_configured_profile():
-    router = FakeRouter(
-        model="aios-default"
-    )
+    router = FakeRouter(model="aios-default")
     gateway = FakeGateway()
 
     agent = LLMAgent(
@@ -115,27 +116,15 @@ def test_llm_agent_uses_configured_profile():
         profile="default",
     )
 
-    agent.run(
-        AgentRequest(
-            message="hello"
-        )
-    )
+    agent.run(AgentRequest(message="hello"))
 
-    assert router.profiles == [
-        "default"
-    ]
+    assert router.profiles == ["default"]
 
-    assert gateway.calls[0][1] == (
-        "aios-default"
-    )
+    assert gateway.calls[0][1] == ("aios-default")
 
 
 def test_llm_agent_maps_routing_failure():
-    router = FakeRouter(
-        error=ModelRoutingError(
-            "Unknown model profile: missing"
-        )
-    )
+    router = FakeRouter(error=ModelRoutingError("Unknown model profile: missing"))
 
     agent = LLMAgent(
         name="assistant",
@@ -148,19 +137,11 @@ def test_llm_agent_maps_routing_failure():
         AgentError,
         match="Unknown model profile: missing",
     ):
-        agent.run(
-            AgentRequest(
-                message="hello"
-            )
-        )
+        agent.run(AgentRequest(message="hello"))
 
 
 def test_llm_agent_maps_gateway_failure():
-    gateway = FakeGateway(
-        error=LLMGatewayError(
-            "LiteLLM gateway is unreachable."
-        )
-    )
+    gateway = FakeGateway(error=LLMGatewayError("LiteLLM gateway is unreachable."))
 
     agent = LLMAgent(
         name="assistant",
@@ -172,11 +153,7 @@ def test_llm_agent_maps_gateway_failure():
         AgentError,
         match="LiteLLM gateway is unreachable",
     ):
-        agent.run(
-            AgentRequest(
-                message="hello"
-            )
-        )
+        agent.run(AgentRequest(message="hello"))
 
 
 class FakeConversationService:
@@ -186,9 +163,7 @@ class FakeConversationService:
         load_error=None,
         persist_error=None,
     ):
-        self.history = list(
-            history or []
-        )
+        self.history = list(history or [])
         self.load_error = load_error
         self.persist_error = persist_error
         self.load_calls = []
@@ -197,10 +172,9 @@ class FakeConversationService:
     def load_history(
         self,
         session_id: str,
+        owner_subject=None,
     ):
-        self.load_calls.append(
-            session_id
-        )
+        self.load_calls.append(session_id)
 
         if self.load_error is not None:
             raise self.load_error
@@ -214,6 +188,7 @@ class FakeConversationService:
         user_content: str,
         assistant_content: str,
         history,
+        owner_subject=None,
     ):
         self.persist_calls.append(
             {
@@ -243,9 +218,7 @@ def test_llm_agent_uses_session_history():
         ),
     ]
 
-    conversation = FakeConversationService(
-        history=history
-    )
+    conversation = FakeConversationService(history=history)
     gateway = FakeGateway()
 
     agent = LLMAgent(
@@ -259,12 +232,11 @@ def test_llm_agent_uses_session_history():
         AgentRequest(
             message="new question",
             session_id="session-1",
+            principal=TEST_PRINCIPAL,
         )
     )
 
-    assert conversation.load_calls == [
-        "session-1"
-    ]
+    assert conversation.load_calls == ["session-1"]
 
     assert gateway.calls == [
         (
@@ -302,6 +274,7 @@ def test_llm_agent_persists_session_turn():
         AgentRequest(
             message="hello",
             session_id="session-1",
+            principal=TEST_PRINCIPAL,
         )
     )
 
@@ -327,11 +300,7 @@ def test_llm_agent_without_session_remains_stateless():
         conversation_service=conversation,
     )
 
-    agent.run(
-        AgentRequest(
-            message="hello"
-        )
-    )
+    agent.run(AgentRequest(message="hello"))
 
     assert conversation.load_calls == []
     assert conversation.persist_calls == []
@@ -355,9 +324,7 @@ def test_llm_agent_maps_history_failure():
     )
 
     conversation = FakeConversationService(
-        load_error=ConversationServiceError(
-            "conversation history unavailable"
-        )
+        load_error=ConversationServiceError("conversation history unavailable")
     )
     gateway = FakeGateway()
 
@@ -376,6 +343,7 @@ def test_llm_agent_maps_history_failure():
             AgentRequest(
                 message="hello",
                 session_id="session-1",
+                principal=TEST_PRINCIPAL,
             )
         )
 
@@ -388,9 +356,7 @@ def test_llm_agent_maps_persistence_failure():
     )
 
     conversation = FakeConversationService(
-        persist_error=ConversationServiceError(
-            "conversation persistence unavailable"
-        )
+        persist_error=ConversationServiceError("conversation persistence unavailable")
     )
 
     agent = LLMAgent(
@@ -408,5 +374,6 @@ def test_llm_agent_maps_persistence_failure():
             AgentRequest(
                 message="hello",
                 session_id="session-1",
+                principal=TEST_PRINCIPAL,
             )
         )

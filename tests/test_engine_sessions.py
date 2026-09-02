@@ -6,7 +6,13 @@ from src.core.engine import (
     AIEngineDependencyError,
 )
 from src.memory.base import MemoryMessage, MemoryStoreError
+from src.security.base import Principal
 from src.sessions.base import SessionRepositoryError
+
+TEST_PRINCIPAL = Principal(
+    subject="test-operator",
+    roles=frozenset({"operator"}),
+)
 
 
 class FakeMemoryStore:
@@ -18,6 +24,7 @@ class FakeMemoryStore:
         session_id: str,
         limit: int = 20,
     ):
+        session_id = self._canonical_session_id(session_id)
         return self.messages.get(session_id, [])[-limit:]
 
     def append_message(
@@ -25,6 +32,7 @@ class FakeMemoryStore:
         session_id: str,
         message: MemoryMessage,
     ):
+        session_id = self._canonical_session_id(session_id)
         self.messages.setdefault(
             session_id,
             [],
@@ -35,10 +43,30 @@ class FakeMemoryStore:
         session_id: str,
         messages: list[MemoryMessage],
     ):
+        session_id = self._canonical_session_id(session_id)
         self.messages[session_id] = list(messages)
 
     def clear(self, session_id: str):
+        session_id = self._canonical_session_id(session_id)
         self.messages.pop(session_id, None)
+
+    @staticmethod
+    def _canonical_session_id(
+        session_id,
+    ):
+        if not isinstance(session_id, str):
+            return session_id
+
+        prefix, separator, remainder = session_id.partition(":")
+
+        if (
+            separator
+            and len(prefix) == 64
+            and all(char in "0123456789abcdef" for char in prefix.lower())
+        ):
+            return remainder
+
+        return session_id
 
 
 class FakeRouter:
@@ -69,11 +97,10 @@ class FakeConversationRepository:
         self,
         session_id: str,
         limit: int = 20,
+        owner_subject=None,
     ):
         if self.fail_reads:
-            raise SessionRepositoryError(
-                "PostgreSQL conversation repository operation failed."
-            )
+            raise SessionRepositoryError("PostgreSQL conversation repository operation failed.")
 
         return self.history[-limit:]
 
@@ -83,11 +110,10 @@ class FakeConversationRepository:
         profile: str,
         user_content: str,
         assistant_content: str,
+        owner_subject=None,
     ):
         if self.fail:
-            raise SessionRepositoryError(
-                "PostgreSQL conversation repository operation failed."
-            )
+            raise SessionRepositoryError("PostgreSQL conversation repository operation failed.")
 
         self.persisted.append(
             (
@@ -104,14 +130,22 @@ class FakeSessionRepository:
         self.fail = fail
         self.deleted = []
 
-    def delete(self, session_id: str):
+    def delete(self, session_id: str, owner_subject=None):
         if self.fail:
-            raise SessionRepositoryError(
-                "PostgreSQL session repository operation failed."
-            )
+            raise SessionRepositoryError("PostgreSQL session repository operation failed.")
 
         self.deleted.append(session_id)
         return True
+
+    def get(
+        self,
+        session_id,
+        owner_subject=None,
+    ):
+        if getattr(self, "fail", False):
+            raise SessionRepositoryError("PostgreSQL session repository operation failed.")
+
+        return object()
 
 
 def configure_engine(
@@ -143,10 +177,7 @@ def configure_engine(
         repository,
     )
 
-    selected_conversation_repository = (
-        conversation_repository
-        or FakeConversationRepository()
-    )
+    selected_conversation_repository = conversation_repository or FakeConversationRepository()
 
     monkeypatch.setattr(
         engine_module,
@@ -173,6 +204,7 @@ def test_chat_persists_conversation_turn(
         "hello",
         profile="free",
         session_id="session-1",
+        principal=TEST_PRINCIPAL,
     )
 
     assert result["session_id"] == "session-1"
@@ -186,13 +218,12 @@ def test_chat_persists_conversation_turn(
         )
     ]
 
+
 def test_chat_wraps_conversation_repository_failure(
     monkeypatch,
 ):
     session_repository = FakeSessionRepository()
-    conversation_repository = FakeConversationRepository(
-        fail=True
-    )
+    conversation_repository = FakeConversationRepository(fail=True)
 
     configure_engine(
         monkeypatch,
@@ -208,7 +239,9 @@ def test_chat_wraps_conversation_repository_failure(
             "hello",
             profile="free",
             session_id="session-1",
+            principal=TEST_PRINCIPAL,
         )
+
 
 def test_clear_session_deletes_metadata(
     monkeypatch,
@@ -229,24 +262,18 @@ def test_clear_session_deletes_metadata(
         memory=memory,
     )
 
-    AIEngine().clear_session("session-1")
+    AIEngine().clear_session("session-1", principal=TEST_PRINCIPAL)
 
-    assert memory.get_messages(
-        "session-1"
-    ) == []
+    assert memory.get_messages("session-1") == []
 
-    assert repository.deleted == [
-        "session-1"
-    ]
+    assert repository.deleted == ["session-1"]
 
 
 def test_postgres_history_failure_maps_to_dependency_error(
     monkeypatch,
 ):
     session_repository = FakeSessionRepository()
-    conversation_repository = FakeConversationRepository(
-        fail_reads=True
-    )
+    conversation_repository = FakeConversationRepository(fail_reads=True)
     memory = FakeMemoryStore()
 
     configure_engine(
@@ -260,10 +287,7 @@ def test_postgres_history_failure_maps_to_dependency_error(
         AIEngineDependencyError,
         match="PostgreSQL conversation repository operation failed",
     ):
-        AIEngine().get_session_messages(
-            "session-1"
-        )
-
+        AIEngine().get_session_messages("session-1", principal=TEST_PRINCIPAL)
 
 
 class UnavailableMemoryStore(FakeMemoryStore):
@@ -272,27 +296,20 @@ class UnavailableMemoryStore(FakeMemoryStore):
         session_id: str,
         limit: int = 20,
     ):
-        raise MemoryStoreError(
-            "Redis memory store is unavailable."
-        )
+        raise MemoryStoreError("Redis memory store is unavailable.")
 
     def replace_messages(
         self,
         session_id: str,
         messages: list[MemoryMessage],
     ):
-        raise MemoryStoreError(
-            "Redis memory store is unavailable."
-        )
-
+        raise MemoryStoreError("Redis memory store is unavailable.")
 
     def clear(
         self,
         session_id: str,
     ):
-        raise MemoryStoreError(
-            "Redis memory store is unavailable."
-        )
+        raise MemoryStoreError("Redis memory store is unavailable.")
 
 
 def test_chat_succeeds_when_redis_is_unavailable(
@@ -313,6 +330,7 @@ def test_chat_succeeds_when_redis_is_unavailable(
         "hello",
         profile="free",
         session_id="session-1",
+        principal=TEST_PRINCIPAL,
     )
 
     assert result == {

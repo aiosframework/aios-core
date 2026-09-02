@@ -40,25 +40,22 @@ class ConversationService:
     @staticmethod
     def _normalize_owner_subject(
         owner_subject: str | None,
-    ) -> str | None:
+    ) -> str:
         if owner_subject is None:
-            return None
+            raise ConversationOwnershipError("Session owner is required.")
 
         normalized = owner_subject.strip()
 
         if not normalized:
-            raise ConversationServiceError("owner_subject must not be empty.")
+            raise ConversationOwnershipError("Session owner is required.")
 
         return normalized
 
     @staticmethod
     def _cache_session_id(
         session_id: str,
-        owner_subject: str | None,
+        owner_subject: str,
     ) -> str:
-        if owner_subject is None:
-            return session_id
-
         owner_digest = sha256(owner_subject.encode("utf-8")).hexdigest()
 
         return f"{owner_digest}:{session_id}"
@@ -93,14 +90,13 @@ class ConversationService:
     ) -> list[MemoryMessage]:
         normalized_owner = self._normalize_owner_subject(owner_subject)
 
-        if normalized_owner is not None:
-            session_exists = self._owned_session_exists(
-                session_id,
-                normalized_owner,
-            )
+        session_exists = self._owned_session_exists(
+            session_id,
+            normalized_owner,
+        )
 
-            if not session_exists:
-                return []
+        if not session_exists:
+            return []
 
         cache_session_id = self._cache_session_id(
             session_id,
@@ -116,17 +112,11 @@ class ConversationService:
             cached_history = []
 
         try:
-            if normalized_owner is None:
-                persistent_messages = self.conversation_repository.get_messages(
-                    session_id,
-                    limit=self.max_messages,
-                )
-            else:
-                persistent_messages = self.conversation_repository.get_messages(
-                    session_id,
-                    limit=self.max_messages,
-                    owner_subject=(normalized_owner),
-                )
+            persistent_messages = self.conversation_repository.get_messages(
+                session_id,
+                limit=self.max_messages,
+                owner_subject=(normalized_owner),
+            )
         except SessionRepositoryError as exc:
             raise ConversationServiceError(str(exc)) from exc
 
@@ -161,21 +151,13 @@ class ConversationService:
         normalized_owner = self._normalize_owner_subject(owner_subject)
 
         try:
-            if normalized_owner is None:
-                self.conversation_repository.persist_turn(
-                    session_id=session_id,
-                    profile=profile,
-                    user_content=user_content,
-                    assistant_content=(assistant_content),
-                )
-            else:
-                self.conversation_repository.persist_turn(
-                    session_id=session_id,
-                    profile=profile,
-                    user_content=user_content,
-                    assistant_content=(assistant_content),
-                    owner_subject=(normalized_owner),
-                )
+            self.conversation_repository.persist_turn(
+                session_id=session_id,
+                profile=profile,
+                user_content=user_content,
+                assistant_content=(assistant_content),
+                owner_subject=normalized_owner,
+            )
         except SessionOwnershipError as exc:
             raise ConversationOwnershipError("Session access is not authorized.") from exc
         except SessionRepositoryError as exc:
@@ -223,23 +205,19 @@ class ConversationService:
     ) -> None:
         normalized_owner = self._normalize_owner_subject(owner_subject)
 
-        if normalized_owner is not None:
-            session_exists = self._owned_session_exists(
-                session_id,
-                normalized_owner,
-            )
+        session_exists = self._owned_session_exists(
+            session_id,
+            normalized_owner,
+        )
 
-            if not session_exists:
-                return
+        if not session_exists:
+            return
 
         try:
-            if normalized_owner is None:
-                deleted = self.session_repository.delete(session_id)
-            else:
-                deleted = self.session_repository.delete(
-                    session_id,
-                    owner_subject=(normalized_owner),
-                )
+            deleted = self.session_repository.delete(
+                session_id,
+                owner_subject=(normalized_owner),
+            )
         except SessionRepositoryError as exc:
             raise ConversationServiceError(str(exc)) from exc
 

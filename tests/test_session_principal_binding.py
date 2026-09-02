@@ -518,3 +518,86 @@ def test_session_routes_pass_authenticated_principal(
     assert captured["get"] == PRINCIPAL
 
     assert captured["clear"] == PRINCIPAL
+
+
+def test_conversation_service_fails_closed_without_owner():
+    (
+        service,
+        memory,
+        _,
+        conversations,
+        _,
+    ) = build_service()
+
+    with pytest.raises(
+        ConversationOwnershipError,
+        match="owner is required",
+    ):
+        service.load_history("session-1")
+
+    assert memory.get_calls == []
+    assert conversations.get_calls == []
+
+
+def test_engine_session_operations_fail_closed_without_principal():
+    from src.core.engine import (
+        AIEngine,
+        AIEngineAuthorizationError,
+    )
+
+    instance = AIEngine()
+
+    with pytest.raises(
+        AIEngineAuthorizationError,
+        match="Authenticated principal",
+    ):
+        instance.chat("hello")
+
+    with pytest.raises(
+        AIEngineAuthorizationError,
+        match="Authenticated principal",
+    ):
+        instance.get_session_messages("session-1")
+
+    with pytest.raises(
+        AIEngineAuthorizationError,
+        match="Authenticated principal",
+    ):
+        instance.clear_session("session-1")
+
+    with pytest.raises(
+        AIEngineAuthorizationError,
+        match="Authenticated principal",
+    ):
+        instance.run_agent(
+            "echo",
+            "hello",
+            session_id="session-1",
+        )
+
+
+def test_llm_agent_session_fails_closed_without_principal():
+    from src.agents.base import AgentError
+
+    conversation = AgentConversationService()
+
+    agent = LLMAgent(
+        name="assistant",
+        gateway=object(),
+        router=FakeRouter(),
+        profile="free",
+        conversation_service=conversation,
+    )
+
+    with pytest.raises(
+        AgentError,
+        match="Authenticated principal",
+    ):
+        agent.prepare(
+            AgentRequest(
+                message="hello",
+                session_id="session-1",
+            )
+        )
+
+    assert conversation.load_calls == []

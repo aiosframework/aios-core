@@ -3,6 +3,13 @@ import pytest
 import src.core.engine as engine_module
 from src.core.engine import AIEngine
 from src.memory.base import MemoryMessage
+from src.security.base import Principal
+from src.sessions.base import SessionRepositoryError
+
+TEST_PRINCIPAL = Principal(
+    subject="test-operator",
+    roles=frozenset({"operator"}),
+)
 
 
 class FakeConversationRepository:
@@ -14,6 +21,7 @@ class FakeConversationRepository:
         self,
         session_id: str,
         limit: int = 20,
+        owner_subject=None,
     ):
         return self.history.get(
             session_id,
@@ -26,6 +34,7 @@ class FakeConversationRepository:
         profile: str,
         user_content: str,
         assistant_content: str,
+        owner_subject=None,
     ):
         self.persisted.append(
             (
@@ -58,14 +67,13 @@ class FakeSessionRepository:
         self,
         conversation_repository,
     ):
-        self.conversation_repository = (
-            conversation_repository
-        )
+        self.conversation_repository = conversation_repository
         self.deleted = []
 
     def delete(
         self,
         session_id: str,
+        owner_subject=None,
     ):
         self.deleted.append(session_id)
 
@@ -76,18 +84,24 @@ class FakeSessionRepository:
 
         return True
 
+    def get(
+        self,
+        session_id,
+        owner_subject=None,
+    ):
+        if getattr(self, "fail", False):
+            raise SessionRepositoryError("PostgreSQL session repository operation failed.")
+
+        return object()
+
 
 @pytest.fixture(autouse=True)
 def isolate_persistent_repositories(
     monkeypatch,
 ):
-    conversation_repository = (
-        FakeConversationRepository()
-    )
+    conversation_repository = FakeConversationRepository()
 
-    session_repository = FakeSessionRepository(
-        conversation_repository
-    )
+    session_repository = FakeSessionRepository(conversation_repository)
 
     monkeypatch.setattr(
         engine_module,
@@ -113,6 +127,7 @@ class FakeMemoryStore:
         session_id: str,
         limit: int = 20,
     ):
+        session_id = self._canonical_session_id(session_id)
         return self.messages.get(session_id, [])[-limit:]
 
     def append_message(
@@ -120,6 +135,7 @@ class FakeMemoryStore:
         session_id: str,
         message: MemoryMessage,
     ):
+        session_id = self._canonical_session_id(session_id)
         self.messages.setdefault(session_id, []).append(message)
 
     def replace_messages(
@@ -127,10 +143,30 @@ class FakeMemoryStore:
         session_id: str,
         messages: list[MemoryMessage],
     ):
+        session_id = self._canonical_session_id(session_id)
         self.messages[session_id] = list(messages)
 
     def clear(self, session_id: str):
+        session_id = self._canonical_session_id(session_id)
         self.messages.pop(session_id, None)
+
+    @staticmethod
+    def _canonical_session_id(
+        session_id,
+    ):
+        if not isinstance(session_id, str):
+            return session_id
+
+        prefix, separator, remainder = session_id.partition(":")
+
+        if (
+            separator
+            and len(prefix) == 64
+            and all(char in "0123456789abcdef" for char in prefix.lower())
+        ):
+            return remainder
+
+        return session_id
 
 
 class FakeRouter:
@@ -167,6 +203,7 @@ def test_chat_persists_conversation(monkeypatch):
         "hello",
         profile="free",
         session_id="session-1",
+        principal=TEST_PRINCIPAL,
     )
 
     assert result == {
@@ -202,11 +239,7 @@ def test_chat_sends_previous_history(
         ),
     ]
 
-    isolate_persistent_repositories.history[
-        "session-1"
-    ] = list(
-        memory.messages["session-1"]
-    )
+    isolate_persistent_repositories.history["session-1"] = list(memory.messages["session-1"])
 
     monkeypatch.setattr(engine_module, "memory_store", memory)
     monkeypatch.setattr(engine_module, "model_router", FakeRouter())
@@ -217,6 +250,7 @@ def test_chat_sends_previous_history(
     engine.chat(
         "What is my name?",
         session_id="session-1",
+        principal=TEST_PRINCIPAL,
     )
 
     assert gateway.last_messages == [
@@ -243,7 +277,7 @@ def test_chat_generates_session_id(monkeypatch):
     monkeypatch.setattr(engine_module, "model_router", FakeRouter())
     monkeypatch.setattr(engine_module, "llm_gateway", gateway)
 
-    result = AIEngine().chat("hello")
+    result = AIEngine().chat("hello", principal=TEST_PRINCIPAL)
 
     assert result["session_id"]
 
@@ -258,15 +292,11 @@ def test_get_session_messages(
         MemoryMessage(role="assistant", content="hi"),
     ]
 
-    isolate_persistent_repositories.history[
-        "session-1"
-    ] = list(
-        memory.messages["session-1"]
-    )
+    isolate_persistent_repositories.history["session-1"] = list(memory.messages["session-1"])
 
     monkeypatch.setattr(engine_module, "memory_store", memory)
 
-    result = AIEngine().get_session_messages("session-1")
+    result = AIEngine().get_session_messages("session-1", principal=TEST_PRINCIPAL)
 
     assert result == [
         {"role": "user", "content": "hello"},
@@ -283,6 +313,6 @@ def test_clear_session(monkeypatch):
     monkeypatch.setattr(engine_module, "memory_store", memory)
 
     engine = AIEngine()
-    engine.clear_session("session-1")
+    engine.clear_session("session-1", principal=TEST_PRINCIPAL)
 
-    assert engine.get_session_messages("session-1") == []
+    assert engine.get_session_messages("session-1", principal=TEST_PRINCIPAL) == []

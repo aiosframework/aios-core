@@ -14,6 +14,12 @@ from src.core.engine import (
     AIEngineError,
     AIEngineInputError,
 )
+from src.security.base import Principal
+
+TEST_PRINCIPAL = Principal(
+    subject="test-operator",
+    roles=frozenset({"operator"}),
+)
 
 
 class FakeAgentRegistry:
@@ -31,12 +37,7 @@ class FakeAgentService:
         result=None,
         error=None,
     ):
-        self.result = (
-            result
-            or AgentResult(
-                response="agent response"
-            )
-        )
+        self.result = result or AgentResult(response="agent response")
         self.error = error
         self.calls = []
 
@@ -45,9 +46,7 @@ class FakeAgentService:
         name: str,
         request: AgentRequest,
     ) -> AgentResult:
-        self.calls.append(
-            (name, request)
-        )
+        self.calls.append((name, request))
 
         if self.error is not None:
             raise self.error
@@ -118,6 +117,7 @@ def test_run_agent_delegates_to_agent_service(
         context={
             "source": "test",
         },
+        principal=TEST_PRINCIPAL,
     )
 
     assert result == {
@@ -136,6 +136,7 @@ def test_run_agent_delegates_to_agent_service(
                 context={
                     "source": "test",
                 },
+                principal=TEST_PRINCIPAL,
             ),
         )
     ]
@@ -144,11 +145,7 @@ def test_run_agent_delegates_to_agent_service(
 def test_run_agent_maps_unknown_agent_to_input_error(
     monkeypatch,
 ):
-    service = FakeAgentService(
-        error=AgentNotFoundError(
-            "agent not registered: missing"
-        )
-    )
+    service = FakeAgentService(error=AgentNotFoundError("agent not registered: missing"))
 
     monkeypatch.setattr(
         engine_module,
@@ -169,11 +166,7 @@ def test_run_agent_maps_unknown_agent_to_input_error(
 def test_run_agent_maps_execution_failure(
     monkeypatch,
 ):
-    service = FakeAgentService(
-        error=AgentExecutionError(
-            "agent execution failed"
-        )
-    )
+    service = FakeAgentService(error=AgentExecutionError("agent execution failed"))
 
     monkeypatch.setattr(
         engine_module,
@@ -221,9 +214,7 @@ def test_engine_preserves_agent_approval_required_signal(
             name,
             request,
         ):
-            raise AgentApprovalRequiredServiceError(
-                "Tool execution requires approval."
-            )
+            raise AgentApprovalRequiredServiceError("Tool execution requires approval.")
 
     monkeypatch.setattr(
         engine_module,
@@ -245,6 +236,7 @@ def test_engine_preserves_agent_approval_required_signal(
         AgentApprovalRequiredServiceError,
     )
 
+
 def test_engine_preserves_agent_authorization_signal(
     monkeypatch,
 ):
@@ -264,9 +256,7 @@ def test_engine_preserves_agent_authorization_signal(
             name,
             request,
         ):
-            raise AgentAuthorizationServiceError(
-                "Tool execution is not authorized."
-            )
+            raise AgentAuthorizationServiceError("Tool execution is not authorized.")
 
     monkeypatch.setattr(
         engine_module,

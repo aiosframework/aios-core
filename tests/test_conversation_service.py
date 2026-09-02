@@ -7,6 +7,8 @@ from src.sessions.conversation_service import (
     ConversationServiceError,
 )
 
+OWNER_SUBJECT = "test-operator"
+
 
 class FakeMemoryStore:
     def __init__(
@@ -25,10 +27,9 @@ class FakeMemoryStore:
         session_id: str,
         limit: int = 20,
     ):
+        session_id = self._canonical_session_id(session_id)
         if self.fail_reads:
-            raise MemoryStoreError(
-                "Redis memory store is unavailable."
-            )
+            raise MemoryStoreError("Redis memory store is unavailable.")
 
         return self.messages.get(
             session_id,
@@ -40,10 +41,9 @@ class FakeMemoryStore:
         session_id: str,
         messages: list[MemoryMessage],
     ):
+        session_id = self._canonical_session_id(session_id)
         if self.fail_replaces:
-            raise MemoryStoreError(
-                "Redis memory store is unavailable."
-            )
+            raise MemoryStoreError("Redis memory store is unavailable.")
 
         self.messages[session_id] = list(messages)
 
@@ -51,12 +51,29 @@ class FakeMemoryStore:
         self,
         session_id: str,
     ):
+        session_id = self._canonical_session_id(session_id)
         if self.fail_clear:
-            raise MemoryStoreError(
-                "Redis memory store is unavailable."
-            )
+            raise MemoryStoreError("Redis memory store is unavailable.")
 
         self.messages.pop(session_id, None)
+
+    @staticmethod
+    def _canonical_session_id(
+        session_id,
+    ):
+        if not isinstance(session_id, str):
+            return session_id
+
+        prefix, separator, remainder = session_id.partition(":")
+
+        if (
+            separator
+            and len(prefix) == 64
+            and all(char in "0123456789abcdef" for char in prefix.lower())
+        ):
+            return remainder
+
+        return session_id
 
 
 class FakeConversationRepository:
@@ -74,11 +91,10 @@ class FakeConversationRepository:
         self,
         session_id: str,
         limit: int = 20,
+        owner_subject=None,
     ):
         if self.fail_reads:
-            raise SessionRepositoryError(
-                "PostgreSQL conversation repository operation failed."
-            )
+            raise SessionRepositoryError("PostgreSQL conversation repository operation failed.")
 
         return self.history[-limit:]
 
@@ -88,11 +104,10 @@ class FakeConversationRepository:
         profile: str,
         user_content: str,
         assistant_content: str,
+        owner_subject=None,
     ):
         if self.fail_writes:
-            raise SessionRepositoryError(
-                "PostgreSQL conversation repository operation failed."
-            )
+            raise SessionRepositoryError("PostgreSQL conversation repository operation failed.")
 
         self.persisted.append(
             (
@@ -115,14 +130,23 @@ class FakeSessionRepository:
     def delete(
         self,
         session_id: str,
+        owner_subject=None,
     ):
         if self.fail:
-            raise SessionRepositoryError(
-                "PostgreSQL session repository operation failed."
-            )
+            raise SessionRepositoryError("PostgreSQL session repository operation failed.")
 
         self.deleted.append(session_id)
         return True
+
+    def get(
+        self,
+        session_id,
+        owner_subject=None,
+    ):
+        if getattr(self, "fail", False):
+            raise SessionRepositoryError("PostgreSQL session repository operation failed.")
+
+        return object()
 
 
 def build_service(
@@ -133,14 +157,8 @@ def build_service(
 ):
     return ConversationService(
         memory_store=memory or FakeMemoryStore(),
-        conversation_repository=(
-            conversation_repository
-            or FakeConversationRepository()
-        ),
-        session_repository=(
-            session_repository
-            or FakeSessionRepository()
-        ),
+        conversation_repository=(conversation_repository or FakeConversationRepository()),
+        session_repository=(session_repository or FakeSessionRepository()),
         max_messages=max_messages,
     )
 
@@ -165,12 +183,10 @@ def test_load_history_hydrates_empty_cache_from_postgres():
         conversation_repository=repository,
     )
 
-    result = service.load_history("session-1")
+    result = service.load_history("session-1", owner_subject=OWNER_SUBJECT)
 
     assert result == repository.history
-    assert memory.get_messages(
-        "session-1"
-    ) == repository.history
+    assert memory.get_messages("session-1") == repository.history
 
 
 def test_load_history_uses_postgres_when_redis_is_unavailable():
@@ -196,9 +212,7 @@ def test_load_history_uses_postgres_when_redis_is_unavailable():
         conversation_repository=repository,
     )
 
-    assert service.load_history(
-        "session-1"
-    ) == repository.history
+    assert service.load_history("session-1", owner_subject=OWNER_SUBJECT) == repository.history
 
 
 def test_load_history_refreshes_stale_cache():
@@ -233,19 +247,13 @@ def test_load_history_refreshes_stale_cache():
         conversation_repository=repository,
     )
 
-    assert service.load_history(
-        "session-1"
-    ) == repository.history
+    assert service.load_history("session-1", owner_subject=OWNER_SUBJECT) == repository.history
 
-    assert memory.get_messages(
-        "session-1"
-    ) == repository.history
+    assert memory.get_messages("session-1") == repository.history
 
 
 def test_load_history_wraps_postgres_failure():
-    repository = FakeConversationRepository(
-        fail_reads=True
-    )
+    repository = FakeConversationRepository(fail_reads=True)
 
     service = build_service(
         conversation_repository=repository,
@@ -255,7 +263,7 @@ def test_load_history_wraps_postgres_failure():
         ConversationServiceError,
         match="PostgreSQL conversation repository operation failed",
     ):
-        service.load_history("session-1")
+        service.load_history("session-1", owner_subject=OWNER_SUBJECT)
 
 
 def test_persist_turn_commits_postgres_then_refreshes_cache():
@@ -284,6 +292,7 @@ def test_persist_turn_commits_postgres_then_refreshes_cache():
         user_content="new question",
         assistant_content="new answer",
         history=history,
+        owner_subject=OWNER_SUBJECT,
     )
 
     assert repository.persisted == [
@@ -295,9 +304,7 @@ def test_persist_turn_commits_postgres_then_refreshes_cache():
         )
     ]
 
-    assert memory.get_messages(
-        "session-1"
-    ) == [
+    assert memory.get_messages("session-1") == [
         *history,
         MemoryMessage(
             role="user",
@@ -312,9 +319,7 @@ def test_persist_turn_commits_postgres_then_refreshes_cache():
 
 def test_persist_turn_postgres_failure_does_not_update_cache():
     memory = FakeMemoryStore()
-    repository = FakeConversationRepository(
-        fail_writes=True
-    )
+    repository = FakeConversationRepository(fail_writes=True)
 
     cached = [
         MemoryMessage(
@@ -340,17 +345,14 @@ def test_persist_turn_postgres_failure_does_not_update_cache():
             user_content="new question",
             assistant_content="new answer",
             history=cached,
+            owner_subject=OWNER_SUBJECT,
         )
 
-    assert memory.get_messages(
-        "session-1"
-    ) == cached
+    assert memory.get_messages("session-1") == cached
 
 
 def test_clear_session_succeeds_when_redis_is_unavailable():
-    memory = FakeMemoryStore(
-        fail_clear=True
-    )
+    memory = FakeMemoryStore(fail_clear=True)
     repository = FakeSessionRepository()
 
     service = build_service(
@@ -358,18 +360,14 @@ def test_clear_session_succeeds_when_redis_is_unavailable():
         session_repository=repository,
     )
 
-    service.clear_session("session-1")
+    service.clear_session("session-1", owner_subject=OWNER_SUBJECT)
 
-    assert repository.deleted == [
-        "session-1"
-    ]
+    assert repository.deleted == ["session-1"]
 
 
 def test_clear_session_postgres_failure_does_not_clear_cache():
     memory = FakeMemoryStore()
-    repository = FakeSessionRepository(
-        fail=True
-    )
+    repository = FakeSessionRepository(fail=True)
 
     cached = [
         MemoryMessage(
@@ -389,8 +387,6 @@ def test_clear_session_postgres_failure_does_not_clear_cache():
         ConversationServiceError,
         match="PostgreSQL session repository operation failed",
     ):
-        service.clear_session("session-1")
+        service.clear_session("session-1", owner_subject=OWNER_SUBJECT)
 
-    assert memory.get_messages(
-        "session-1"
-    ) == cached
+    assert memory.get_messages("session-1") == cached

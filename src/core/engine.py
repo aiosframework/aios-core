@@ -136,6 +136,9 @@ class AIEngine:
         if not selected_session_id:
             raise AIEngineInputError("session_id must not be empty.")
 
+        if principal is None:
+            raise AIEngineAuthorizationError("Authenticated principal is required.")
+
         try:
             model = model_router.select(profile)
         except ModelRoutingError as exc:
@@ -143,16 +146,11 @@ class AIEngine:
 
         conversation_service = _build_conversation_service()
 
-        owner_subject = None if principal is None else principal.subject
-
         try:
-            if owner_subject is None:
-                history = conversation_service.load_history(selected_session_id)
-            else:
-                history = conversation_service.load_history(
-                    selected_session_id,
-                    owner_subject=owner_subject,
-                )
+            history = conversation_service.load_history(
+                selected_session_id,
+                owner_subject=(principal.subject),
+            )
         except ConversationOwnershipError as exc:
             raise AIEngineAuthorizationError(str(exc)) from exc
         except ConversationServiceError as exc:
@@ -182,23 +180,14 @@ class AIEngine:
             raise AIEngineError(str(exc)) from exc
 
         try:
-            if owner_subject is None:
-                conversation_service.persist_turn(
-                    session_id=selected_session_id,
-                    profile=profile,
-                    user_content=message,
-                    assistant_content=(result["response"]),
-                    history=history,
-                )
-            else:
-                conversation_service.persist_turn(
-                    session_id=selected_session_id,
-                    profile=profile,
-                    user_content=message,
-                    assistant_content=(result["response"]),
-                    history=history,
-                    owner_subject=owner_subject,
-                )
+            conversation_service.persist_turn(
+                session_id=selected_session_id,
+                profile=profile,
+                user_content=message,
+                assistant_content=(result["response"]),
+                history=history,
+                owner_subject=principal.subject,
+            )
         except ConversationOwnershipError as exc:
             raise AIEngineAuthorizationError(str(exc)) from exc
         except ConversationServiceError as exc:
@@ -221,6 +210,9 @@ class AIEngine:
 
         if not normalized_agent_name:
             raise AIEngineInputError("agent_name must not be empty.")
+
+        if session_id is not None and principal is None:
+            raise AIEngineAuthorizationError("Authenticated principal is required.")
 
         request = AgentRequest(
             message=message,
@@ -258,16 +250,14 @@ class AIEngine:
         if not normalized_session_id:
             raise AIEngineInputError("session_id must not be empty.")
 
-        owner_subject = None if principal is None else principal.subject
+        if principal is None:
+            raise AIEngineAuthorizationError("Authenticated principal is required.")
 
         try:
-            if owner_subject is None:
-                messages = _build_conversation_service().get_messages(normalized_session_id)
-            else:
-                messages = _build_conversation_service().get_messages(
-                    normalized_session_id,
-                    owner_subject=owner_subject,
-                )
+            messages = _build_conversation_service().get_messages(
+                normalized_session_id,
+                owner_subject=(principal.subject),
+            )
         except ConversationOwnershipError as exc:
             raise AIEngineAuthorizationError(str(exc)) from exc
         except ConversationServiceError as exc:
@@ -291,16 +281,14 @@ class AIEngine:
         if not normalized_session_id:
             raise AIEngineInputError("session_id must not be empty.")
 
-        owner_subject = None if principal is None else principal.subject
+        if principal is None:
+            raise AIEngineAuthorizationError("Authenticated principal is required.")
 
         try:
-            if owner_subject is None:
-                _build_conversation_service().clear_session(normalized_session_id)
-            else:
-                _build_conversation_service().clear_session(
-                    normalized_session_id,
-                    owner_subject=owner_subject,
-                )
+            _build_conversation_service().clear_session(
+                normalized_session_id,
+                owner_subject=principal.subject,
+            )
         except ConversationOwnershipError as exc:
             raise AIEngineAuthorizationError(str(exc)) from exc
         except ConversationServiceError as exc:
