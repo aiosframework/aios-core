@@ -10,6 +10,7 @@ from src.tools.base import (
     ToolRiskLevel,
 )
 from src.tools.policy import (
+    MetadataToolPolicy,
     StaticToolPolicy,
     ToolPolicyDecision,
     ToolPolicyInput,
@@ -357,3 +358,122 @@ def test_policy_input_uses_registered_tool_metadata():
             risk_level=ToolRiskLevel.LOW,
         )
     ]
+
+
+def test_metadata_policy_category_requires_approval():
+    from src.tools.service import (
+        ToolApprovalRequiredError,
+    )
+
+    class ExternalTool(SuccessfulTool):
+        name = "external-tool"
+        category = ToolCategory.EXTERNAL_IO
+        risk_level = ToolRiskLevel.HIGH
+
+        def __init__(self):
+            self.run_calls = 0
+
+        def run(
+            self,
+            request: ToolRequest,
+        ) -> ToolResult:
+            self.run_calls += 1
+            return super().run(request)
+
+    tool = ExternalTool()
+
+    registry = ToolRegistry()
+    registry.register(tool)
+
+    service = ToolService(
+        registry,
+        policy=MetadataToolPolicy(
+            category_decisions={
+                ToolCategory.EXTERNAL_IO: (
+                    ToolPolicyDecision
+                    .APPROVAL_REQUIRED
+                ),
+            },
+            risk_decisions={
+                ToolRiskLevel.HIGH: (
+                    ToolPolicyDecision.ALLOW
+                ),
+            },
+        ),
+    )
+
+    with pytest.raises(
+        ToolApprovalRequiredError,
+        match="requires approval",
+    ):
+        service.run(
+            "external-tool",
+            ToolRequest(
+                arguments={
+                    "value": 21,
+                }
+            ),
+        )
+
+    assert tool.run_calls == 0
+
+
+def test_metadata_policy_uses_trusted_risk_not_context():
+    from src.tools.service import (
+        ToolAuthorizationError,
+    )
+
+    class HighRiskTool(SuccessfulTool):
+        name = "high-risk-tool"
+        category = ToolCategory.OTHER
+        risk_level = ToolRiskLevel.HIGH
+
+        def __init__(self):
+            self.run_calls = 0
+
+        def run(
+            self,
+            request: ToolRequest,
+        ) -> ToolResult:
+            self.run_calls += 1
+            return super().run(request)
+
+    tool = HighRiskTool()
+
+    registry = ToolRegistry()
+    registry.register(tool)
+
+    service = ToolService(
+        registry,
+        policy=MetadataToolPolicy(
+            risk_decisions={
+                ToolRiskLevel.HIGH: (
+                    ToolPolicyDecision.DENY
+                ),
+                ToolRiskLevel.LOW: (
+                    ToolPolicyDecision.ALLOW
+                ),
+            },
+        ),
+    )
+
+    with pytest.raises(
+        ToolAuthorizationError,
+        match="not authorized",
+    ):
+        service.run(
+            "high-risk-tool",
+            ToolRequest(
+                arguments={
+                    "value": 21,
+                },
+                context={
+                    "risk_level": "low",
+                    "category": "compute",
+                    "approved": True,
+                    "is_admin": True,
+                },
+            ),
+        )
+
+    assert tool.run_calls == 0
