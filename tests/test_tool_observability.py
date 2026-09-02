@@ -379,3 +379,142 @@ def test_observer_records_default_policy_denial():
 
     assert event.policy_decision == "deny"
     assert event.policy_source == "default"
+
+
+def test_observer_records_approval_required_policy_metadata():
+    from src.tools.policy import (
+        MetadataToolPolicy,
+        ToolPolicyDecision,
+    )
+    from src.tools.service import (
+        ToolApprovalRequiredError,
+    )
+
+    observer = RecordingObserver()
+
+    service = ToolService(
+        registry_with(
+            SecretTool()
+        ),
+        observer=observer,
+        policy=MetadataToolPolicy(
+            tool_decisions={
+                "secret-tool": (
+                    ToolPolicyDecision
+                    .APPROVAL_REQUIRED
+                ),
+            }
+        ),
+    )
+
+    with pytest.raises(
+        ToolApprovalRequiredError,
+        match="requires approval",
+    ):
+        service.run(
+            "secret-tool",
+            ToolRequest(),
+        )
+
+    assert len(observer.events) == 1
+
+    event = observer.events[0]
+
+    assert event.success is False
+    assert (
+        event.error_type
+        == "ToolApprovalRequiredError"
+    )
+    assert (
+        event.policy_decision
+        == "approval_required"
+    )
+    assert event.policy_source == "tool"
+
+
+def test_observer_records_explicit_policy_denial():
+    from src.tools.policy import (
+        MetadataToolPolicy,
+        ToolPolicyDecision,
+    )
+    from src.tools.service import (
+        ToolAuthorizationError,
+    )
+
+    observer = RecordingObserver()
+
+    service = ToolService(
+        registry_with(
+            SecretTool()
+        ),
+        observer=observer,
+        policy=MetadataToolPolicy(
+            tool_decisions={
+                "secret-tool": (
+                    ToolPolicyDecision.DENY
+                ),
+            }
+        ),
+    )
+
+    with pytest.raises(
+        ToolAuthorizationError,
+        match="not authorized",
+    ):
+        service.run(
+            "secret-tool",
+            ToolRequest(),
+        )
+
+    assert len(observer.events) == 1
+
+    event = observer.events[0]
+
+    assert event.success is False
+    assert (
+        event.error_type
+        == "ToolAuthorizationError"
+    )
+    assert event.policy_decision == "deny"
+    assert event.policy_source == "tool"
+
+
+def test_observer_records_no_policy_metadata_for_unknown_tool():
+    from src.tools.policy import (
+        MetadataToolPolicy,
+        ToolPolicyDecision,
+    )
+    from src.tools.service import (
+        ToolNotFoundError,
+    )
+
+    observer = RecordingObserver()
+
+    service = ToolService(
+        ToolRegistry(),
+        observer=observer,
+        policy=MetadataToolPolicy(
+            tool_decisions={
+                "missing-tool": (
+                    ToolPolicyDecision.ALLOW
+                ),
+            }
+        ),
+    )
+
+    with pytest.raises(
+        ToolNotFoundError,
+    ):
+        service.run(
+            "missing-tool",
+            ToolRequest(),
+        )
+
+    assert len(observer.events) == 1
+
+    event = observer.events[0]
+
+    assert event.success is False
+    assert event.error_type == "ToolNotFoundError"
+    assert event.policy_decision is None
+    assert event.policy_source is None
