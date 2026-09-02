@@ -34,14 +34,36 @@ class ToolPolicy(Protocol):
     ) -> ToolPolicyResult: ...
 
 
+def _result_for_decision(
+    decision: ToolPolicyDecision,
+) -> ToolPolicyResult:
+    if decision is ToolPolicyDecision.ALLOW:
+        reason = None
+    elif (
+        decision
+        is ToolPolicyDecision.APPROVAL_REQUIRED
+    ):
+        reason = (
+            "Tool execution requires approval."
+        )
+    else:
+        reason = (
+            "Tool execution is not authorized."
+        )
+
+    return ToolPolicyResult(
+        decision=decision,
+        reason=reason,
+    )
+
+
 class DenyAllToolPolicy:
     def evaluate(
         self,
         tool: ToolPolicyInput,
     ) -> ToolPolicyResult:
-        return ToolPolicyResult(
-            decision=ToolPolicyDecision.DENY,
-            reason="Tool execution is not authorized.",
+        return _result_for_decision(
+            ToolPolicyDecision.DENY
         )
 
 
@@ -69,21 +91,66 @@ class StaticToolPolicy:
             ToolPolicyDecision.DENY,
         )
 
-        if decision is ToolPolicyDecision.ALLOW:
-            reason = None
-        elif (
+        return _result_for_decision(
             decision
-            is ToolPolicyDecision.APPROVAL_REQUIRED
-        ):
-            reason = (
-                "Tool execution requires approval."
-            )
-        else:
-            reason = (
-                "Tool execution is not authorized."
+        )
+
+
+class MetadataToolPolicy:
+    def __init__(
+        self,
+        *,
+        tool_decisions: dict[
+            str,
+            ToolPolicyDecision,
+        ] | None = None,
+        category_decisions: dict[
+            ToolCategory,
+            ToolPolicyDecision,
+        ] | None = None,
+        risk_decisions: dict[
+            ToolRiskLevel,
+            ToolPolicyDecision,
+        ] | None = None,
+    ):
+        self._tool_decisions = {
+            name.strip().lower(): decision
+            for name, decision in (
+                tool_decisions or {}
+            ).items()
+        }
+        self._category_decisions = dict(
+            category_decisions or {}
+        )
+        self._risk_decisions = dict(
+            risk_decisions or {}
+        )
+
+    def evaluate(
+        self,
+        tool: ToolPolicyInput,
+    ) -> ToolPolicyResult:
+        normalized = tool.name.strip().lower()
+
+        decision = self._tool_decisions.get(
+            normalized
+        )
+
+        if decision is None:
+            decision = (
+                self._category_decisions.get(
+                    tool.category
+                )
             )
 
-        return ToolPolicyResult(
-            decision=decision,
-            reason=reason,
+        if decision is None:
+            decision = self._risk_decisions.get(
+                tool.risk_level
+            )
+
+        if decision is None:
+            decision = ToolPolicyDecision.DENY
+
+        return _result_for_decision(
+            decision
         )
