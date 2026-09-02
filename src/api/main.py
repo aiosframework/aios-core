@@ -6,11 +6,18 @@ from fastapi.responses import JSONResponse
 from src.agents.runtime import agent_registry
 from src.api.dependencies import (
     agent_principal,
+    approval_principal,
     chat_principal,
     inventory_principal,
     session_delete_principal,
     session_read_principal,
 )
+from src.approvals.base import (
+    ApprovalDecisionError,
+    ApprovalRepositoryError,
+    ApprovalValidationError,
+)
+from src.approvals.runtime import approval_repository
 from src.core.engine import (
     AIEngineApprovalRequiredError,
     AIEngineAuthorizationError,
@@ -145,6 +152,7 @@ def run_agent(
             session_id=request.session_id,
             context=request.context,
             principal=principal,
+            **({} if request.approval_id is None else {"approval_id": request.approval_id}),
         )
     except AIEngineInputError as exc:
         raise HTTPException(
@@ -152,9 +160,17 @@ def run_agent(
             detail=str(exc),
         ) from exc
     except AIEngineApprovalRequiredError as exc:
+        detail: object = str(exc)
+
+        if exc.approval_id is not None:
+            detail = {
+                "message": str(exc),
+                "approval_id": exc.approval_id,
+            }
+
         raise HTTPException(
             status_code=409,
-            detail=str(exc),
+            detail=detail,
         ) from exc
     except AIEngineAuthorizationError as exc:
         raise HTTPException(
@@ -243,3 +259,77 @@ def clear_session(
             status_code=403,
             detail=str(exc),
         ) from exc
+
+
+@app.post(
+    "/approvals/{approval_id}/approve",
+)
+def approve_tool_execution(
+    approval_id: str,
+    principal: Annotated[
+        Principal,
+        Depends(approval_principal),
+    ],
+):
+    try:
+        approval = approval_repository.approve(
+            approval_id=approval_id,
+            decided_by_subject=(principal.subject),
+        )
+    except ApprovalValidationError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=("Invalid approval request."),
+        ) from exc
+    except ApprovalDecisionError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=("Approval decision is not available."),
+        ) from exc
+    except ApprovalRepositoryError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=("Approval service is unavailable."),
+        ) from exc
+
+    return {
+        "approval_id": (approval.approval_id),
+        "status": approval.status.value,
+    }
+
+
+@app.post(
+    "/approvals/{approval_id}/reject",
+)
+def reject_tool_execution(
+    approval_id: str,
+    principal: Annotated[
+        Principal,
+        Depends(approval_principal),
+    ],
+):
+    try:
+        approval = approval_repository.reject(
+            approval_id=approval_id,
+            decided_by_subject=(principal.subject),
+        )
+    except ApprovalValidationError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=("Invalid approval request."),
+        ) from exc
+    except ApprovalDecisionError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=("Approval decision is not available."),
+        ) from exc
+    except ApprovalRepositoryError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=("Approval service is unavailable."),
+        ) from exc
+
+    return {
+        "approval_id": (approval.approval_id),
+        "status": approval.status.value,
+    }

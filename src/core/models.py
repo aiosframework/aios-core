@@ -62,9 +62,8 @@ class AgentRunRequest(BaseModel):
         min_length=1,
         max_length=128,
     )
-    context: dict[str, object] = Field(
-        default_factory=dict
-    )
+    approval_id: str | None = None
+    context: dict[str, object] = Field(default_factory=dict)
 
 
 class AgentRunResponse(BaseModel):

@@ -22,21 +22,17 @@ class ToolRiskLevel(str, Enum):
 
 @dataclass(frozen=True)
 class ToolRequest:
-    arguments: Mapping[str, object] = field(
-        default_factory=dict
-    )
+    arguments: Mapping[str, object] = field(default_factory=dict)
     principal: Principal | None = None
-    context: Mapping[str, object] = field(
-        default_factory=dict
-    )
+    session_id: str | None = None
+    approval_id: str | None = None
+    context: Mapping[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class ToolResult:
     output: object
-    metadata: Mapping[str, object] = field(
-        default_factory=dict
-    )
+    metadata: Mapping[str, object] = field(default_factory=dict)
 
 
 class Tool(Protocol):

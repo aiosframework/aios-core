@@ -92,3 +92,5 @@ agent_principal = require_api_capability(Capability.AGENT_EXECUTE)
 session_read_principal = require_api_capability(Capability.SESSION_READ)
 
 session_delete_principal = require_api_capability(Capability.SESSION_DELETE)
+
+approval_principal = require_api_capability(Capability.APPROVAL_DECIDE)

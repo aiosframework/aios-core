@@ -1,3 +1,4 @@
+from src.approvals.runtime import approval_repository
 from src.security.authorization import (
     Capability,
 )
@@ -35,4 +36,5 @@ tool_service = ToolService(
     tool_registry,
     observer=tool_execution_observer,
     policy=tool_policy,
+    approval_repository=approval_repository,
 )

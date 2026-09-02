@@ -10,17 +10,14 @@ class AgentRequest:
     message: str
     session_id: str | None = None
     principal: Principal | None = None
-    context: Mapping[str, object] = field(
-        default_factory=dict
-    )
+    approval_id: str | None = None
+    context: Mapping[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class AgentResult:
     response: str
-    metadata: Mapping[str, object] = field(
-        default_factory=dict
-    )
+    metadata: Mapping[str, object] = field(default_factory=dict)
 
 
 class Agent(Protocol):
@@ -37,13 +34,16 @@ class AgentError(RuntimeError):
     pass
 
 
-class AgentAuthorizationError(
-    AgentError
-):
+class AgentAuthorizationError(AgentError):
     pass
 
 
-class AgentApprovalRequiredError(
-    AgentError
-):
-    pass
+class AgentApprovalRequiredError(AgentError):
+    def __init__(
+        self,
+        message: str,
+        *,
+        approval_id: str | None = None,
+    ):
+        super().__init__(message)
+        self.approval_id = approval_id

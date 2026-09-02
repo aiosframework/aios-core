@@ -35,7 +35,14 @@ class AIEngineError(RuntimeError):
 
 
 class AIEngineApprovalRequiredError(AIEngineError):
-    pass
+    def __init__(
+        self,
+        message: str,
+        *,
+        approval_id: str | None = None,
+    ):
+        super().__init__(message)
+        self.approval_id = approval_id
 
 
 class AIEngineAuthorizationError(AIEngineError):
@@ -205,6 +212,7 @@ class AIEngine:
         session_id: str | None = None,
         context: Mapping[str, object] | None = None,
         principal: Principal | None = None,
+        approval_id: str | None = None,
     ) -> dict[str, object]:
         normalized_agent_name = agent_name.strip()
 
@@ -218,6 +226,7 @@ class AIEngine:
             message=message,
             session_id=session_id,
             principal=principal,
+            approval_id=approval_id,
             context=({} if context is None else context),
         )
 
@@ -229,7 +238,10 @@ class AIEngine:
         except AgentNotFoundError as exc:
             raise AIEngineInputError(str(exc)) from exc
         except AgentApprovalRequiredServiceError as exc:
-            raise AIEngineApprovalRequiredError(str(exc)) from exc
+            raise AIEngineApprovalRequiredError(
+                str(exc),
+                approval_id=exc.approval_id,
+            ) from exc
         except AgentAuthorizationServiceError as exc:
             raise AIEngineAuthorizationError(str(exc)) from exc
         except AgentExecutionError as exc:

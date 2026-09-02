@@ -49,16 +49,10 @@ class LangGraphAgent:
         self,
         state: LangGraphState,
     ) -> dict[str, AgentResult]:
-        return {
-            "result": self.agent.run(
-                state["request"]
-            )
-        }
+        return {"result": self.agent.run(state["request"])}
 
     def _build_graph(self):
-        builder = StateGraph(
-            LangGraphState
-        )
+        builder = StateGraph(LangGraphState)
 
         builder.add_node(
             "agent",
@@ -94,10 +88,7 @@ class LangGraphAgent:
             result,
             AgentResult,
         ):
-            raise AgentError(
-                f"LangGraph agent '{self.name}' "
-                "returned an invalid result."
-            )
+            raise AgentError(f"LangGraph agent '{self.name}' returned an invalid result.")
 
         return result
 
@@ -120,9 +111,7 @@ class LangGraphToolAgent:
         max_tool_rounds: int = 3,
     ):
         if max_tool_rounds < 1:
-            raise ValueError(
-                "max_tool_rounds must be at least 1."
-            )
+            raise ValueError("max_tool_rounds must be at least 1.")
 
         self._name = name
         self.agent = agent
@@ -145,9 +134,7 @@ class LangGraphToolAgent:
             context,
             LLMRunContext,
         ):
-            raise AgentError(
-                "LangGraph tool agent has no LLM context."
-            )
+            raise AgentError("LangGraph tool agent has no LLM context.")
 
         return context
 
@@ -158,9 +145,7 @@ class LangGraphToolAgent:
         result = state.get("model_result")
 
         if not isinstance(result, dict):
-            raise AgentError(
-                "LangGraph tool agent has no model result."
-            )
+            raise AgentError("LangGraph tool agent has no model result.")
 
         return result
 
@@ -168,23 +153,15 @@ class LangGraphToolAgent:
     def _tool_calls(
         model_result: dict[str, object],
     ) -> list[LLMToolCall]:
-        raw_calls = model_result.get(
-            "tool_calls"
-        )
+        raw_calls = model_result.get("tool_calls")
 
         if raw_calls is None:
             return []
 
-        if (
-            not isinstance(raw_calls, list)
-            or not all(
-                isinstance(call, LLMToolCall)
-                for call in raw_calls
-            )
+        if not isinstance(raw_calls, list) or not all(
+            isinstance(call, LLMToolCall) for call in raw_calls
         ):
-            raise AgentError(
-                "LLM returned invalid tool calls."
-            )
+            raise AgentError("LLM returned invalid tool calls.")
 
         return raw_calls
 
@@ -203,20 +180,13 @@ class LangGraphToolAgent:
                 allow_nan=False,
             )
         except (TypeError, ValueError) as exc:
-            raise AgentError(
-                "Tool returned output that cannot "
-                "be sent to the model."
-            ) from exc
+            raise AgentError("Tool returned output that cannot be sent to the model.") from exc
 
     def _prepare_node(
         self,
         state: LangGraphToolState,
     ) -> dict[str, object]:
-        return {
-            "context": self.agent.prepare(
-                state["request"]
-            )
-        }
+        return {"context": self.agent.prepare(state["request"])}
 
     def _model_node(
         self,
@@ -235,23 +205,14 @@ class LangGraphToolAgent:
         self,
         state: LangGraphToolState,
     ) -> str:
-        model_result = self._model_result(
-            state
-        )
-        tool_calls = self._tool_calls(
-            model_result
-        )
+        model_result = self._model_result(state)
+        tool_calls = self._tool_calls(model_result)
 
         if not tool_calls:
             return "finalize"
 
-        if (
-            state["tool_rounds"]
-            >= self.max_tool_rounds
-        ):
-            raise AgentError(
-                "Maximum tool rounds exceeded."
-            )
+        if state["tool_rounds"] >= self.max_tool_rounds:
+            raise AgentError("Maximum tool rounds exceeded.")
 
         return "tools"
 
@@ -260,12 +221,8 @@ class LangGraphToolAgent:
         state: LangGraphToolState,
     ) -> dict[str, object]:
         context = self._context(state)
-        model_result = self._model_result(
-            state
-        )
-        tool_calls = self._tool_calls(
-            model_result
-        )
+        model_result = self._model_result(state)
+        tool_calls = self._tool_calls(model_result)
 
         assistant_calls = []
 
@@ -301,67 +258,49 @@ class LangGraphToolAgent:
                     ToolRequest(
                         arguments=call.arguments,
                         principal=context.request.principal,
+                        session_id=context.request.session_id,
+                        approval_id=context.request.approval_id,
                         context=context.request.context,
                     ),
-                    session_present=(
-                        context.request.session_id
-                        is not None
-                    ),
+                    session_present=(context.request.session_id is not None),
                 )
             except ToolApprovalRequiredError as exc:
                 raise AgentApprovalRequiredError(
-                    str(exc)
+                    str(exc),
+                    approval_id=exc.approval_id,
                 ) from exc
             except ToolAuthorizationError as exc:
-                raise AgentAuthorizationError(
-                    str(exc)
-                ) from exc
+                raise AgentAuthorizationError(str(exc)) from exc
             except ToolServiceError as exc:
-                raise AgentError(
-                    str(exc)
-                ) from exc
+                raise AgentError(str(exc)) from exc
 
             context.messages.append(
                 {
                     "role": "tool",
                     "tool_call_id": call.id,
                     "name": call.name,
-                    "content": (
-                        self._serialize_tool_output(
-                            tool_result.output
-                        )
-                    ),
+                    "content": (self._serialize_tool_output(tool_result.output)),
                 }
             )
 
-        return {
-            "tool_rounds": (
-                state["tool_rounds"] + 1
-            )
-        }
+        return {"tool_rounds": (state["tool_rounds"] + 1)}
 
     def _finalize_node(
         self,
         state: LangGraphToolState,
     ) -> dict[str, AgentResult]:
         context = self._context(state)
-        model_result = self._model_result(
-            state
-        )
+        model_result = self._model_result(state)
 
         return {
             "result": self.agent.finalize(
                 context,
-                model_result.get(
-                    "response"
-                ),
+                model_result.get("response"),
             )
         }
 
     def _build_graph(self):
-        builder = StateGraph(
-            LangGraphToolState
-        )
+        builder = StateGraph(LangGraphToolState)
 
         builder.add_node(
             "prepare",
@@ -429,9 +368,6 @@ class LangGraphToolAgent:
             result,
             AgentResult,
         ):
-            raise AgentError(
-                f"LangGraph tool agent '{self.name}' "
-                "returned an invalid result."
-            )
+            raise AgentError(f"LangGraph tool agent '{self.name}' returned an invalid result.")
 
         return result

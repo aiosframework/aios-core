@@ -10,6 +10,7 @@ class Capability(str, Enum):
     SESSION_READ = "session.read"
     SESSION_DELETE = "session.delete"
     TOOL_EXECUTE = "tool.execute"
+    APPROVAL_DECIDE = "approval.decide"
 
 
 ROLE_CAPABILITIES: dict[

@@ -1,6 +1,12 @@
 import logging
 from time import perf_counter
 
+from src.approvals.base import (
+    ApprovalConsumptionError,
+    ApprovalRepositoryError,
+    ApprovalValidationError,
+)
+from src.approvals.postgres_repository import PostgresApprovalRepository
 from src.tools.base import (
     Tool,
     ToolError,
@@ -43,7 +49,14 @@ class ToolAuthorizationError(ToolServiceError):
 
 
 class ToolApprovalRequiredError(ToolServiceError):
-    pass
+    def __init__(
+        self,
+        message: str,
+        *,
+        approval_id: str | None = None,
+    ):
+        super().__init__(message)
+        self.approval_id = approval_id
 
 
 class ToolService:
@@ -52,10 +65,12 @@ class ToolService:
         registry: ToolRegistry,
         observer: ToolExecutionObserver | None = None,
         policy: ToolPolicy | None = None,
+        approval_repository: (PostgresApprovalRepository | None) = None,
     ):
         self.registry = registry
         self.observer = observer
         self.policy = policy or DenyAllToolPolicy()
+        self.approval_repository = approval_repository
 
     def _record(
         self,
@@ -102,17 +117,64 @@ class ToolService:
 
         return self.policy.evaluate(policy_input)
 
-    @staticmethod
     def _authorize(
+        self,
+        *,
+        tool: Tool,
+        request: ToolRequest,
         result: ToolPolicyResult,
     ) -> None:
         if result.decision is ToolPolicyDecision.ALLOW:
             return
 
-        if result.decision is ToolPolicyDecision.APPROVAL_REQUIRED:
+        if result.decision is not (ToolPolicyDecision.APPROVAL_REQUIRED):
+            raise ToolAuthorizationError(result.reason or ("Tool execution is not authorized."))
+
+        repository = self.approval_repository
+
+        if repository is None:
             raise ToolApprovalRequiredError(result.reason or ("Tool execution requires approval."))
 
-        raise ToolAuthorizationError(result.reason or ("Tool execution is not authorized."))
+        principal = request.principal
+
+        if principal is None:
+            raise ToolAuthorizationError("Tool execution is not authorized.")
+
+        if request.approval_id is not None:
+            try:
+                repository.consume(
+                    approval_id=(request.approval_id),
+                    requester_subject=(principal.subject),
+                    tool_name=tool.name,
+                    arguments=(request.arguments),
+                    session_id=(request.session_id),
+                )
+            except (
+                ApprovalConsumptionError,
+                ApprovalValidationError,
+            ) as exc:
+                raise ToolAuthorizationError("Tool execution is not authorized.") from exc
+            except ApprovalRepositoryError as exc:
+                raise ToolExecutionError("Approval repository operation failed.") from exc
+
+            return
+
+        try:
+            approval = repository.create(
+                requester_subject=(principal.subject),
+                tool_name=tool.name,
+                arguments=request.arguments,
+                session_id=(request.session_id),
+            )
+        except ApprovalValidationError as exc:
+            raise ToolAuthorizationError("Tool execution is not authorized.") from exc
+        except ApprovalRepositoryError as exc:
+            raise ToolExecutionError("Approval repository operation failed.") from exc
+
+        raise ToolApprovalRequiredError(
+            result.reason or ("Tool execution requires approval."),
+            approval_id=(approval.approval_id),
+        )
 
     def run(
         self,
@@ -132,7 +194,11 @@ class ToolService:
                 raise ToolNotFoundError(str(exc)) from exc
 
             policy_result = self._evaluate_policy(tool, request)
-            self._authorize(policy_result)
+            self._authorize(
+                tool=tool,
+                request=request,
+                result=policy_result,
+            )
 
             try:
                 result = tool.run(request)
