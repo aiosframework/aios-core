@@ -12,10 +12,28 @@ from src.connectors.operations import (
     build_connector_inventory,
     connector_readiness,
 )
+from src.core.engine import DependencyReadiness
 from src.security.base import Principal
 from src.tools.runtime import (
     build_tool_runtime,
 )
+
+
+@pytest.fixture(autouse=True)
+def dependency_readiness_ready(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        api_main.engine,
+        "dependency_readiness",
+        lambda: DependencyReadiness(
+            postgres=True,
+            redis=True,
+            qdrant=True,
+            litellm=True,
+        ),
+    )
+
 
 OPERATOR = Principal(
     subject="connector-ops-operator",

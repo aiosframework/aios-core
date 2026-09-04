@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from dataclasses import dataclass
 from uuid import uuid4
 
 import psycopg
@@ -84,6 +85,25 @@ def _build_conversation_service() -> ConversationService:
     )
 
 
+@dataclass(frozen=True)
+class DependencyReadiness:
+    postgres: bool
+    redis: bool
+    qdrant: bool
+    litellm: bool
+
+    @property
+    def ready(self) -> bool:
+        return all(
+            (
+                self.postgres,
+                self.redis,
+                self.qdrant,
+                self.litellm,
+            )
+        )
+
+
 class AIEngine:
     def _postgres_ready(self) -> bool:
         try:
@@ -129,20 +149,32 @@ class AIEngine:
             # Health probes report unavailable instead of propagating dependency errors.
             return False
 
+    def dependency_readiness(
+        self,
+    ) -> DependencyReadiness:
+        return DependencyReadiness(
+            postgres=self._postgres_ready(),
+            redis=self._redis_ready(),
+            qdrant=self._qdrant_ready(),
+            litellm=llm_gateway.is_ready(),
+        )
+
     def health(self):
+        readiness = self.dependency_readiness()
+
         memory_ready = all(
-            [
-                self._postgres_ready(),
-                self._redis_ready(),
-                self._qdrant_ready(),
-            ]
+            (
+                readiness.postgres,
+                readiness.redis,
+                readiness.qdrant,
+            )
         )
 
         return {
             "engine": "online",
             "agents": agent_registry.count,
-            "memory": "ready" if memory_ready else "unavailable",
-            "llm": ("gateway_ready" if llm_gateway.is_ready() else "unavailable"),
+            "memory": ("ready" if memory_ready else "unavailable"),
+            "llm": ("gateway_ready" if readiness.litellm else "unavailable"),
         }
 
     def chat(

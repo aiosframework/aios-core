@@ -533,13 +533,15 @@ def connectors():
     response_model=ReadinessResponse,
 )
 def ready():
-    state = connector_readiness(
+    dependencies = engine.dependency_readiness()
+
+    connectors = connector_readiness(
         connector_registry,
         connector_lifecycle,
         tool_security_registrations,
     )
 
-    if not state.ready:
+    if not dependencies.ready or not connectors.ready:
         raise HTTPException(
             status_code=503,
             detail="Service is not ready.",
@@ -547,8 +549,8 @@ def ready():
 
     return {
         "status": "ready",
-        "connectors_registered": (state.registered),
-        "connectors_started": (state.started),
+        "connectors_registered": (connectors.registered),
+        "connectors_started": (connectors.started),
     }
 
 
