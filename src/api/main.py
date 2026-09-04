@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -21,6 +22,7 @@ from src.approvals.base import (
     ApprovalValidationError,
 )
 from src.approvals.runtime import approval_repository
+from src.connectors.lifecycle import ConnectorLifecycleError
 from src.connectors.operations import (
     ConnectorOperationsError,
     build_connector_inventory,
@@ -60,17 +62,48 @@ from src.tools.runtime import (
     tool_security_registrations,
 )
 
+_api_logger = logging.getLogger(__name__)
+
+
+def _log_connector_lifecycle_failure(
+    phase: str,
+) -> None:
+    safe_phase = (
+        phase
+        if phase
+        in {
+            "startup",
+            "shutdown",
+        }
+        else "unknown"
+    )
+
+    _api_logger.error(
+        "Connector lifecycle operation failed.",
+        extra={
+            "diagnostic_code": ("connector_lifecycle_" + safe_phase + "_failed"),
+        },
+    )
+
 
 @asynccontextmanager
 async def lifespan(
     _app: FastAPI,
 ):
-    connector_lifecycle.start()
+    try:
+        connector_lifecycle.start()
+    except ConnectorLifecycleError:
+        _log_connector_lifecycle_failure("startup")
+        raise
 
     try:
         yield
     finally:
-        connector_lifecycle.close()
+        try:
+            connector_lifecycle.close()
+        except ConnectorLifecycleError:
+            _log_connector_lifecycle_failure("shutdown")
+            raise
 
 
 app = FastAPI(

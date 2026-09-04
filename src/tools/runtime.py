@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 
 from src.approvals.postgres_repository import (
@@ -45,9 +46,58 @@ from src.tools.security_contract import (
 )
 from src.tools.service import ToolService
 
+_runtime_logger = logging.getLogger(__name__)
+
+
+def _runtime_configuration_code(
+    message: str,
+) -> str:
+    if message.startswith("filesystem_enabled must"):
+        return "filesystem_enabled_invalid"
+
+    if message.startswith("https_enabled must"):
+        return "https_enabled_invalid"
+
+    if "filesystem connector root is required" in message:
+        return "filesystem_root_required"
+
+    if "filesystem connector configuration is invalid" in message:
+        return "filesystem_configuration_invalid"
+
+    if "HTTPS connector base URL is required" in message:
+        return "https_base_url_required"
+
+    if "HTTPS connector allowlist is required" in message:
+        return "https_allowlist_required"
+
+    if "HTTPS bearer token must be a string" in message:
+        return "https_bearer_token_invalid"
+
+    if "HTTPS connector configuration is invalid" in message:
+        return "https_configuration_invalid"
+
+    return "tool_runtime_configuration_invalid"
+
 
 class ToolRuntimeConfigurationError(RuntimeError):
-    pass
+    def __init__(
+        self,
+        message: str,
+    ):
+        super().__init__(message)
+
+        self.code = _runtime_configuration_code(message)
+
+
+def log_tool_runtime_configuration_error(
+    error: ToolRuntimeConfigurationError,
+) -> None:
+    _runtime_logger.error(
+        "Tool runtime configuration rejected.",
+        extra={
+            "diagnostic_code": (error.code),
+        },
+    )
 
 
 @dataclass(frozen=True)
@@ -227,22 +277,26 @@ def build_tool_runtime(
     )
 
 
-_runtime = build_tool_runtime(
-    filesystem_enabled=settings.FILESYSTEM_CONNECTOR_ENABLED,
-    filesystem_root=settings.FILESYSTEM_CONNECTOR_ROOT,
-    filesystem_max_read_bytes=settings.FILESYSTEM_MAX_READ_BYTES,
-    approval_repository_instance=approval_repository,
-    https_enabled=settings.HTTPS_CONNECTOR_ENABLED,
-    https_name=settings.HTTPS_CONNECTOR_NAME,
-    https_description=settings.HTTPS_CONNECTOR_DESCRIPTION,
-    https_base_url=settings.HTTPS_CONNECTOR_BASE_URL,
-    https_allowed_hosts=settings.HTTPS_CONNECTOR_ALLOWED_HOSTS,
-    https_timeout_seconds=settings.HTTPS_CONNECTOR_TIMEOUT_SECONDS,
-    https_max_response_bytes=settings.HTTPS_CONNECTOR_MAX_RESPONSE_BYTES,
-    https_bearer_token=settings.HTTPS_CONNECTOR_BEARER_TOKEN.get_secret_value()
-    if settings.HTTPS_CONNECTOR_BEARER_TOKEN is not None
-    else None,
-)
+try:
+    _runtime = build_tool_runtime(
+        filesystem_enabled=settings.FILESYSTEM_CONNECTOR_ENABLED,
+        filesystem_root=settings.FILESYSTEM_CONNECTOR_ROOT,
+        filesystem_max_read_bytes=settings.FILESYSTEM_MAX_READ_BYTES,
+        approval_repository_instance=approval_repository,
+        https_enabled=settings.HTTPS_CONNECTOR_ENABLED,
+        https_name=settings.HTTPS_CONNECTOR_NAME,
+        https_description=settings.HTTPS_CONNECTOR_DESCRIPTION,
+        https_base_url=settings.HTTPS_CONNECTOR_BASE_URL,
+        https_allowed_hosts=settings.HTTPS_CONNECTOR_ALLOWED_HOSTS,
+        https_timeout_seconds=settings.HTTPS_CONNECTOR_TIMEOUT_SECONDS,
+        https_max_response_bytes=settings.HTTPS_CONNECTOR_MAX_RESPONSE_BYTES,
+        https_bearer_token=settings.HTTPS_CONNECTOR_BEARER_TOKEN.get_secret_value()
+        if settings.HTTPS_CONNECTOR_BEARER_TOKEN is not None
+        else None,
+    )
+except ToolRuntimeConfigurationError as exc:
+    log_tool_runtime_configuration_error(exc)
+    raise
 
 
 tool_security_registrations = _runtime.tool_security_registrations
