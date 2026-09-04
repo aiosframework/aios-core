@@ -120,3 +120,19 @@ class ReadinessResponse(BaseModel):
     status: str
     connectors_registered: int
     connectors_started: int
+
+
+class ExecutionAuditItem(BaseModel):
+    execution_id: str
+    component: str
+    component_name: str
+    outcome: str
+    duration_ms: float
+    error_type: str | None
+    policy_decision: str | None
+    policy_source: str | None
+    created_at: datetime
+
+
+class ExecutionAuditResponse(BaseModel):
+    executions: list[ExecutionAuditItem]

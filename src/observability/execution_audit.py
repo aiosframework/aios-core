@@ -1,7 +1,15 @@
 import logging
 import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from typing import (
+    Any,
+)
+from uuid import UUID
 
 import psycopg
+from psycopg.rows import dict_row
 
 from src.agents.observability import (
     AgentExecutionEvent,
@@ -21,6 +29,19 @@ class ExecutionAuditRepositoryError(RuntimeError):
 
 class ExecutionAuditValidationError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class ExecutionAuditRecord:
+    execution_id: str
+    component: str
+    component_name: str
+    outcome: str
+    duration_ms: float
+    error_type: str | None
+    policy_decision: str | None
+    policy_source: str | None
+    created_at: datetime
 
 
 class PostgresExecutionAuditRepository:
@@ -86,6 +107,26 @@ class PostgresExecutionAuditRepository:
         )
 
     @staticmethod
+    def _execution_id(
+        value: str,
+    ) -> str:
+        if not isinstance(
+            value,
+            str,
+        ):
+            raise (ExecutionAuditValidationError("execution_id is invalid."))
+
+        try:
+            parsed = UUID(value.strip())
+        except (
+            AttributeError,
+            ValueError,
+        ) as exc:
+            raise (ExecutionAuditValidationError("execution_id is invalid.")) from exc
+
+        return str(parsed)
+
+    @staticmethod
     def _duration(
         value: float,
     ) -> float:
@@ -133,11 +174,7 @@ class PostgresExecutionAuditRepository:
         policy_decision: str | None,
         policy_source: str | None,
     ) -> None:
-        normalized_execution_id = self._text(
-            execution_id,
-            field_name="execution_id",
-            max_length=36,
-        )
+        normalized_execution_id = self._execution_id(execution_id)
 
         normalized_component = self._text(
             component,
@@ -286,6 +323,213 @@ class PostgresExecutionAuditRepository:
             policy_decision=(event.policy_decision),
             policy_source=(event.policy_source),
         )
+
+    @classmethod
+    def _to_audit_record(
+        cls,
+        row: Mapping[str, Any],
+    ) -> ExecutionAuditRecord:
+        try:
+            execution_id = cls._execution_id(str(row["execution_id"]))
+
+            component = cls._text(
+                str(row["component"]),
+                field_name="component",
+                max_length=16,
+            )
+
+            if component not in {
+                "agent",
+                "tool",
+            }:
+                raise (ExecutionAuditValidationError("component is invalid."))
+
+            component_name = cls._text(
+                str(row["component_name"]),
+                field_name=("component_name"),
+                max_length=128,
+            )
+
+            outcome = cls._text(
+                str(row["outcome"]),
+                field_name="outcome",
+                max_length=32,
+            )
+
+            allowed_outcomes = (
+                {
+                    "succeeded",
+                    "approval_required",
+                    "failed",
+                }
+                if component == "agent"
+                else {
+                    "succeeded",
+                    "failed",
+                }
+            )
+
+            if outcome not in allowed_outcomes:
+                raise (ExecutionAuditValidationError("outcome is invalid."))
+
+            duration_ms = cls._duration(row["duration_ms"])
+
+            raw_error = row["error_type"]
+
+            error_type = (
+                None
+                if raw_error is None
+                else cls._optional_text(
+                    str(raw_error),
+                    field_name=("error_type"),
+                    max_length=128,
+                )
+            )
+
+            raw_decision = row["policy_decision"]
+
+            policy_decision = (
+                None
+                if raw_decision is None
+                else cls._optional_text(
+                    str(raw_decision),
+                    field_name=("policy_decision"),
+                    max_length=64,
+                )
+            )
+
+            raw_source = row["policy_source"]
+
+            policy_source = (
+                None
+                if raw_source is None
+                else cls._optional_text(
+                    str(raw_source),
+                    field_name=("policy_source"),
+                    max_length=64,
+                )
+            )
+
+            if component == "agent" and (policy_decision is not None or policy_source is not None):
+                raise (ExecutionAuditValidationError("agent policy metadata is invalid."))
+
+            created_at = row["created_at"]
+
+            if (
+                not isinstance(
+                    created_at,
+                    datetime,
+                )
+                or created_at.tzinfo is None
+                or created_at.utcoffset() is None
+            ):
+                raise (ExecutionAuditValidationError("created_at is invalid."))
+
+        except (
+            KeyError,
+            TypeError,
+            ExecutionAuditValidationError,
+        ) as exc:
+            raise (
+                ExecutionAuditRepositoryError("PostgreSQL execution audit operation failed.")
+            ) from exc
+
+        return ExecutionAuditRecord(
+            execution_id=execution_id,
+            component=component,
+            component_name=(component_name),
+            outcome=outcome,
+            duration_ms=duration_ms,
+            error_type=error_type,
+            policy_decision=(policy_decision),
+            policy_source=(policy_source),
+            created_at=created_at,
+        )
+
+    def list_recent(
+        self,
+        *,
+        limit: int = 50,
+        execution_id: str | None = None,
+    ) -> list[ExecutionAuditRecord]:
+        if (
+            isinstance(
+                limit,
+                bool,
+            )
+            or not isinstance(
+                limit,
+                int,
+            )
+            or limit < 1
+            or limit > 200
+        ):
+            raise (ExecutionAuditValidationError("limit must be between 1 and 200."))
+
+        normalized_execution_id = None if execution_id is None else self._execution_id(execution_id)
+
+        select = """
+            SELECT
+                execution_id,
+                component,
+                component_name,
+                outcome,
+                duration_ms,
+                error_type,
+                policy_decision,
+                policy_source,
+                created_at
+            FROM
+                aios_execution_events
+        """
+
+        if normalized_execution_id is None:
+            query = (
+                select
+                + """
+            ORDER BY
+                created_at DESC,
+                event_id DESC
+            LIMIT %s
+                """
+            )
+
+            params = (limit,)
+        else:
+            query = (
+                select
+                + """
+            WHERE
+                execution_id = %s
+            ORDER BY
+                created_at DESC,
+                event_id DESC
+            LIMIT %s
+                """
+            )
+
+            params = (
+                normalized_execution_id,
+                limit,
+            )
+
+        try:
+            with (
+                psycopg.connect(**self._connection_kwargs) as connection,
+                connection.cursor(row_factory=dict_row) as cursor,
+            ):
+                cursor.execute(
+                    query,
+                    params,
+                )
+
+                rows = cursor.fetchall()
+        except psycopg.Error as exc:
+            raise (
+                ExecutionAuditRepositoryError("PostgreSQL execution audit operation failed.")
+            ) from exc
+
+        return [self._to_audit_record(row) for row in rows]
 
     def cleanup(
         self,

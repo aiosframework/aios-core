@@ -383,3 +383,164 @@ def test_postgres_tool_observer_delegates():
     PostgresToolExecutionObserver(RecordingRepository()).record(event)
 
     assert recorded == [event]
+
+
+class QueryCursor(FakeCursor):
+    def __init__(
+        self,
+        *,
+        rows,
+    ):
+        super().__init__()
+        self.rows = rows
+
+    def fetchall(
+        self,
+    ):
+        return self.rows
+
+
+class QueryConnection(FakeConnection):
+    def cursor(
+        self,
+        *args,
+        **kwargs,
+    ):
+        return self.fake_cursor
+
+
+def audit_row(
+    *,
+    execution_id=None,
+):
+    from datetime import (
+        UTC,
+        datetime,
+    )
+    from uuid import uuid4
+
+    return {
+        "execution_id": (execution_id or str(uuid4())),
+        "component": "tool",
+        "component_name": ("calculator"),
+        "outcome": "succeeded",
+        "duration_ms": 1.25,
+        "error_type": None,
+        "policy_decision": "allow",
+        "policy_source": "tool",
+        "created_at": (datetime.now(UTC)),
+    }
+
+
+def test_execution_audit_list_recent_returns_safe_metadata(
+    monkeypatch,
+):
+    cursor = QueryCursor(rows=[audit_row()])
+
+    monkeypatch.setattr(
+        audit_module.psycopg,
+        "connect",
+        lambda **kwargs: QueryConnection(cursor),
+    )
+
+    records = repository().list_recent(limit=25)
+
+    assert len(records) == 1
+
+    record = records[0]
+
+    assert set(vars(record)) == {
+        "execution_id",
+        "component",
+        "component_name",
+        "outcome",
+        "duration_ms",
+        "error_type",
+        "policy_decision",
+        "policy_source",
+        "created_at",
+    }
+
+    query, params = cursor.executions[0]
+
+    assert "session_present" not in query
+
+    assert params == (25,)
+
+
+def test_execution_audit_list_recent_filters_by_valid_uuid(
+    monkeypatch,
+):
+    from uuid import uuid4
+
+    execution_id = str(uuid4())
+
+    cursor = QueryCursor(rows=[audit_row(execution_id=(execution_id))])
+
+    monkeypatch.setattr(
+        audit_module.psycopg,
+        "connect",
+        lambda **kwargs: QueryConnection(cursor),
+    )
+
+    records = repository().list_recent(execution_id=(execution_id))
+
+    assert records[0].execution_id == execution_id
+
+    query, params = cursor.executions[0]
+
+    assert "WHERE" in query
+
+    assert "execution_id = %s" in query
+
+    assert params == (
+        execution_id,
+        50,
+    )
+
+
+@pytest.mark.parametrize(
+    "execution_id",
+    [
+        "",
+        "not-a-uuid",
+        "00000000",
+    ],
+)
+def test_execution_audit_list_recent_rejects_invalid_execution_id(
+    execution_id,
+):
+    with pytest.raises(ExecutionAuditValidationError):
+        repository().list_recent(execution_id=(execution_id))
+
+
+@pytest.mark.parametrize(
+    "limit",
+    [
+        True,
+        0,
+        201,
+        "50",
+    ],
+)
+def test_execution_audit_list_recent_rejects_invalid_limit(
+    limit,
+):
+    with pytest.raises(ExecutionAuditValidationError):
+        repository().list_recent(limit=limit)
+
+
+def test_execution_audit_record_rejects_non_uuid_execution_id():
+    event = agent_event()
+
+    invalid = type(event)(
+        execution_id="not-a-uuid",
+        agent_name=(event.agent_name),
+        duration_ms=(event.duration_ms),
+        outcome=event.outcome,
+        error_type=(event.error_type),
+        session_present=(event.session_present),
+    )
+
+    with pytest.raises(ExecutionAuditValidationError):
+        repository().record_agent(invalid)

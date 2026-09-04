@@ -45,6 +45,7 @@ from src.core.models import (
     ChatRequest,
     ChatResponse,
     ConnectorsResponse,
+    ExecutionAuditResponse,
     HealthResponse,
     ReadinessResponse,
     RoutingProfilesResponse,
@@ -54,6 +55,11 @@ from src.core.models import (
 )
 from src.core.settings import settings
 from src.llm.router import model_router
+from src.observability.execution_audit import (
+    ExecutionAuditRepositoryError,
+    ExecutionAuditValidationError,
+)
+from src.observability.runtime import execution_audit_repository
 from src.security.base import Principal
 from src.tools.runtime import (
     connector_lifecycle,
@@ -526,4 +532,47 @@ def ready():
         "status": "ready",
         "connectors_registered": (state.registered),
         "connectors_started": (state.started),
+    }
+
+
+@app.get(
+    "/executions",
+    response_model=(ExecutionAuditResponse),
+    dependencies=[Depends(inventory_principal)],
+)
+def list_executions(
+    limit: int = 50,
+    execution_id: str | None = None,
+):
+    try:
+        records = execution_audit_repository.list_recent(
+            limit=limit,
+            execution_id=(execution_id),
+        )
+    except ExecutionAuditValidationError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=("Invalid execution audit query."),
+        ) from exc
+    except ExecutionAuditRepositoryError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=("Execution audit service is unavailable."),
+        ) from exc
+
+    return {
+        "executions": [
+            {
+                "execution_id": (record.execution_id),
+                "component": (record.component),
+                "component_name": (record.component_name),
+                "outcome": (record.outcome),
+                "duration_ms": (record.duration_ms),
+                "error_type": (record.error_type),
+                "policy_decision": (record.policy_decision),
+                "policy_source": (record.policy_source),
+                "created_at": (record.created_at),
+            }
+            for record in records
+        ]
     }
