@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     LITELLM_URL: str = "http://localhost:4000"
     LITELLM_MASTER_KEY: str
     LITELLM_MODEL: str = "aios-free"
+    LITELLM_EMBEDDING_MODEL: str = "aios-embedding"
+    EMBEDDING_MAX_INPUT_CHARS: int = 12000
+    EMBEDDING_MAX_DIMENSIONS: int = 8192
 
     model_config = SettingsConfigDict(
         env_file=".env",
