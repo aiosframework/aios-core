@@ -24,6 +24,12 @@ from src.connectors.registry import (
     ConnectorRegistry,
 )
 from src.core.settings import settings
+from src.observability.execution_audit import (
+    CompositeToolExecutionObserver,
+    PostgresExecutionAuditRepository,
+    PostgresToolExecutionObserver,
+)
+from src.observability.runtime import execution_audit_repository
 from src.security.authorization import (
     Capability,
 )
@@ -35,6 +41,7 @@ from src.tools.calculator import (
 )
 from src.tools.observability import (
     LoggingToolExecutionObserver,
+    ToolExecutionObserver,
 )
 from src.tools.policy import (
     ToolPolicyDecision,
@@ -109,7 +116,7 @@ class ToolRuntimeComponents:
     tool_security_contract: ToolSecurityContract
     connector_registry: ConnectorRegistry
     connector_lifecycle: ConnectorLifecycleManager
-    tool_execution_observer: LoggingToolExecutionObserver
+    tool_execution_observer: ToolExecutionObserver
     tool_service: ToolService
 
 
@@ -127,6 +134,7 @@ def build_tool_runtime(
     https_max_response_bytes: int = 1048576,
     https_bearer_token: str | None = None,
     approval_repository_instance: (PostgresApprovalRepository | None) = None,
+    execution_audit_repository_instance: (PostgresExecutionAuditRepository | None) = None,
 ) -> ToolRuntimeComponents:
     if not isinstance(
         filesystem_enabled,
@@ -258,7 +266,15 @@ def build_tool_runtime(
 
     connector_lifecycle = ConnectorLifecycleManager(connector_registry)
 
-    tool_execution_observer = LoggingToolExecutionObserver()
+    logging_tool_execution_observer = LoggingToolExecutionObserver()
+
+    tool_execution_observer: ToolExecutionObserver = logging_tool_execution_observer
+
+    if execution_audit_repository_instance is not None:
+        tool_execution_observer = CompositeToolExecutionObserver(
+            logging_tool_execution_observer,
+            PostgresToolExecutionObserver(execution_audit_repository_instance),
+        )
 
     tool_service = ToolService(
         tool_security_contract.registry,
@@ -293,6 +309,7 @@ try:
         https_bearer_token=settings.HTTPS_CONNECTOR_BEARER_TOKEN.get_secret_value()
         if settings.HTTPS_CONNECTOR_BEARER_TOKEN is not None
         else None,
+        execution_audit_repository_instance=execution_audit_repository,
     )
 except ToolRuntimeConfigurationError as exc:
     log_tool_runtime_configuration_error(exc)

@@ -19,6 +19,11 @@ from src.core.settings import settings
 from src.llm.gateway import LLMGatewayError, llm_gateway
 from src.llm.router import ModelRoutingError, model_router
 from src.memory.runtime import memory_store
+from src.observability.execution_audit import (
+    CompositeAgentExecutionObserver,
+    PostgresAgentExecutionObserver,
+)
+from src.observability.runtime import execution_audit_repository
 from src.security.base import Principal
 from src.sessions.conversation_service import (
     ConversationOwnershipError,
@@ -59,7 +64,15 @@ class AIEngineDependencyError(RuntimeError):
 
 
 def _build_agent_service() -> AgentService:
-    return AgentService(registry=agent_registry, observer=LoggingAgentExecutionObserver())
+    return AgentService(
+        registry=agent_registry,
+        observer=(
+            CompositeAgentExecutionObserver(
+                LoggingAgentExecutionObserver(),
+                PostgresAgentExecutionObserver(execution_audit_repository),
+            )
+        ),
+    )
 
 
 def _build_conversation_service() -> ConversationService:
