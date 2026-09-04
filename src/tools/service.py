@@ -247,13 +247,14 @@ class ToolService:
             execution_context if execution_context is not None else ExecutionContext()
         )
 
-        normalized_name = name.strip().lower() or "<empty>"
+        observed_name = "<unknown>"
 
         policy_result: ToolPolicyResult | None = None
 
         try:
             try:
                 tool = self.registry.get(name)
+                observed_name = tool.name.strip().lower()
             except ToolRegistryError as exc:
                 raise ToolNotFoundError(str(exc)) from exc
 
@@ -278,12 +279,12 @@ class ToolService:
                 result,
                 ToolResult,
             ):
-                raise ToolExecutionError(f"tool '{normalized_name}' returned an invalid result.")
+                raise ToolExecutionError(f"tool '{observed_name}' returned an invalid result.")
 
         except Exception as exc:
             self._record(
                 execution_id=(active_execution_context.execution_id),
-                tool_name=(normalized_name),
+                tool_name=(observed_name),
                 started_at=started_at,
                 success=False,
                 error_type=(type(exc).__name__),
@@ -295,7 +296,7 @@ class ToolService:
 
         self._record(
             execution_id=(active_execution_context.execution_id),
-            tool_name=(normalized_name),
+            tool_name=(observed_name),
             started_at=started_at,
             success=True,
             error_type=None,
