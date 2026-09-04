@@ -531,6 +531,66 @@ class PostgresExecutionAuditRepository:
 
         return [self._to_audit_record(row) for row in rows]
 
+    def count_cleanup_eligible(
+        self,
+        *,
+        retention_days: int,
+    ) -> int:
+        if (
+            isinstance(
+                retention_days,
+                bool,
+            )
+            or not isinstance(
+                retention_days,
+                int,
+            )
+            or retention_days < 1
+            or retention_days > 3650
+        ):
+            raise ExecutionAuditValidationError("retention_days must be between 1 and 3650.")
+
+        query = """
+            SELECT
+                COUNT(*)
+            FROM
+                aios_execution_events
+            WHERE
+                created_at
+                    < CURRENT_TIMESTAMP
+                        - (
+                            %s
+                            * INTERVAL '1 day'
+                        )
+        """
+
+        try:
+            with (
+                psycopg.connect(**self._connection_kwargs) as connection,
+                connection.cursor() as cursor,
+            ):
+                cursor.execute(
+                    query,
+                    (retention_days,),
+                )
+
+                row = cursor.fetchone()
+        except psycopg.Error as exc:
+            raise ExecutionAuditRepositoryError(
+                "PostgreSQL execution audit operation failed."
+            ) from exc
+
+        if (
+            row is None
+            or len(row) != 1
+            or isinstance(row[0], bool)
+            or not isinstance(row[0], int)
+            or row[0] < 0
+        ):
+            raise ExecutionAuditRepositoryError("PostgreSQL execution audit operation failed.")
+
+        return row[0]
+
     def cleanup(
         self,
         *,

@@ -53,6 +53,7 @@ from src.core.models import (
     ExecutionAuditCleanupResponse,
     ExecutionAuditResponse,
     HealthResponse,
+    MaintenanceStatusResponse,
     ReadinessResponse,
     RoutingProfilesResponse,
     SessionClearResponse,
@@ -551,6 +552,39 @@ def ready():
         "status": "ready",
         "connectors_registered": (connectors.registered),
         "connectors_started": (connectors.started),
+    }
+
+
+@app.get(
+    "/maintenance/status",
+    response_model=MaintenanceStatusResponse,
+    dependencies=[Depends(inventory_principal)],
+)
+def maintenance_status():
+    try:
+        approval_eligible = approval_repository.count_purge_eligible(
+            retention_seconds=(settings.APPROVAL_RETENTION_SECONDS)
+        )
+
+        execution_eligible = execution_audit_repository.count_cleanup_eligible(
+            retention_days=(settings.EXECUTION_AUDIT_RETENTION_DAYS)
+        )
+    except (
+        ApprovalValidationError,
+        ApprovalRepositoryError,
+        ExecutionAuditValidationError,
+        ExecutionAuditRepositoryError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=("Maintenance status is unavailable."),
+        ) from exc
+
+    return {
+        "approval_retention_seconds": (settings.APPROVAL_RETENTION_SECONDS),
+        "approval_eligible_count": (approval_eligible),
+        "execution_retention_days": (settings.EXECUTION_AUDIT_RETENTION_DAYS),
+        "execution_eligible_count": (execution_eligible),
     }
 
 

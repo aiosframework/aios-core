@@ -232,6 +232,99 @@ class PostgresApprovalRepository:
 
         return [self._to_audit_record(row) for row in rows]
 
+    def count_purge_eligible(
+        self,
+        *,
+        retention_seconds: int,
+    ) -> int:
+        if (
+            isinstance(
+                retention_seconds,
+                bool,
+            )
+            or not isinstance(
+                retention_seconds,
+                int,
+            )
+            or retention_seconds <= 0
+        ):
+            raise ApprovalValidationError("retention_seconds must be greater than zero.")
+
+        query = """
+            SELECT
+                COUNT(*)
+            FROM
+                aios_tool_approvals
+            WHERE
+                (
+                    status = 'consumed'
+                    AND consumed_at
+                        IS NOT NULL
+                    AND consumed_at
+                        <= CURRENT_TIMESTAMP
+                        - (
+                            %s
+                            * INTERVAL '1 second'
+                        )
+                )
+                OR
+                (
+                    status = 'rejected'
+                    AND decided_at
+                        IS NOT NULL
+                    AND decided_at
+                        <= CURRENT_TIMESTAMP
+                        - (
+                            %s
+                            * INTERVAL '1 second'
+                        )
+                )
+                OR
+                (
+                    status IN (
+                        'pending',
+                        'approved'
+                    )
+                    AND expires_at
+                        <= CURRENT_TIMESTAMP
+                        - (
+                            %s
+                            * INTERVAL '1 second'
+                        )
+                )
+        """
+
+        try:
+            with (
+                psycopg.connect(**self._connection_kwargs) as connection,
+                connection.cursor() as cursor,
+            ):
+                cursor.execute(
+                    query,
+                    (
+                        retention_seconds,
+                        retention_seconds,
+                        retention_seconds,
+                    ),
+                )
+
+                row = cursor.fetchone()
+        except psycopg.Error as exc:
+            raise ApprovalRepositoryError(
+                "PostgreSQL approval repository operation failed."
+            ) from exc
+
+        if (
+            row is None
+            or len(row) != 1
+            or isinstance(row[0], bool)
+            or not isinstance(row[0], int)
+            or row[0] < 0
+        ):
+            raise ApprovalRepositoryError("PostgreSQL approval repository operation failed.")
+
+        return row[0]
+
     def purge_terminal(
         self,
         *,

@@ -141,3 +141,10 @@ class ExecutionAuditResponse(BaseModel):
 class ExecutionAuditCleanupResponse(BaseModel):
     deleted: int
     retention_days: int
+
+
+class MaintenanceStatusResponse(BaseModel):
+    approval_retention_seconds: int
+    approval_eligible_count: int
+    execution_retention_days: int
+    execution_eligible_count: int
