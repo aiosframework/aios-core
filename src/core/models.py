@@ -102,3 +102,21 @@ class ApprovalsResponse(BaseModel):
 class ApprovalCleanupResponse(BaseModel):
     deleted: int
     retention_seconds: int
+
+
+class ConnectorInventoryItem(BaseModel):
+    name: str
+    lifecycle: str
+    tool_name: str
+    category: str
+    risk: str
+
+
+class ConnectorsResponse(BaseModel):
+    connectors: list[ConnectorInventoryItem]
+
+
+class ReadinessResponse(BaseModel):
+    status: str
+    connectors_registered: int
+    connectors_started: int

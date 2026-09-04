@@ -129,6 +129,10 @@ class ConnectorToolAdapter:
         self._config = config
 
     @property
+    def connector_name(self) -> str:
+        return self._connector.name
+
+    @property
     def name(self) -> str:
         return self._config.name
 

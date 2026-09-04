@@ -21,6 +21,11 @@ from src.approvals.base import (
     ApprovalValidationError,
 )
 from src.approvals.runtime import approval_repository
+from src.connectors.operations import (
+    ConnectorOperationsError,
+    build_connector_inventory,
+    connector_readiness,
+)
 from src.core.engine import (
     AIEngineApprovalRequiredError,
     AIEngineAuthorizationError,
@@ -37,7 +42,9 @@ from src.core.models import (
     ApprovalsResponse,
     ChatRequest,
     ChatResponse,
+    ConnectorsResponse,
     HealthResponse,
+    ReadinessResponse,
     RoutingProfilesResponse,
     SessionClearResponse,
     SessionMessagesResponse,
@@ -48,7 +55,9 @@ from src.llm.router import model_router
 from src.security.base import Principal
 from src.tools.runtime import (
     connector_lifecycle,
+    connector_registry,
     tool_registry,
+    tool_security_registrations,
 )
 
 
@@ -428,4 +437,60 @@ def cleanup_approvals(
     return {
         "deleted": deleted,
         "retention_seconds": (settings.APPROVAL_RETENTION_SECONDS),
+    }
+
+
+@app.get(
+    "/connectors",
+    response_model=ConnectorsResponse,
+    dependencies=[Depends(inventory_principal)],
+)
+def connectors():
+    try:
+        records = build_connector_inventory(
+            connector_registry,
+            connector_lifecycle,
+            tool_security_registrations,
+        )
+    except ConnectorOperationsError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=("Connector inventory is unavailable."),
+        ) from exc
+
+    return {
+        "connectors": [
+            {
+                "name": record.name,
+                "lifecycle": (record.lifecycle),
+                "tool_name": (record.tool_name),
+                "category": (record.category),
+                "risk": record.risk,
+            }
+            for record in records
+        ]
+    }
+
+
+@app.get(
+    "/ready",
+    response_model=ReadinessResponse,
+)
+def ready():
+    state = connector_readiness(
+        connector_registry,
+        connector_lifecycle,
+        tool_security_registrations,
+    )
+
+    if not state.ready:
+        raise HTTPException(
+            status_code=503,
+            detail="Service is not ready.",
+        )
+
+    return {
+        "status": "ready",
+        "connectors_registered": (state.registered),
+        "connectors_started": (state.started),
     }

@@ -25,6 +25,9 @@ class ConnectorLifecycleManager:
     def started(self) -> bool:
         return bool(self._started)
 
+    def started_names(self) -> list[str]:
+        return sorted(connector.name for connector in self._started)
+
     def start(self) -> None:
         if self._started:
             return
