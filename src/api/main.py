@@ -29,6 +29,10 @@ from src.connectors.operations import (
     build_connector_inventory,
     connector_readiness,
 )
+from src.core.deployment import (
+    DeploymentConfigurationError,
+    validate_deployment_configuration,
+)
 from src.core.engine import (
     AIEngineApprovalRequiredError,
     AIEngineAuthorizationError,
@@ -98,6 +102,17 @@ def _log_connector_lifecycle_failure(
 async def lifespan(
     _app: FastAPI,
 ):
+    try:
+        validate_deployment_configuration()
+    except DeploymentConfigurationError:
+        _api_logger.error(
+            "Deployment configuration validation failed.",
+            extra={
+                "diagnostic_code": ("deployment_configuration_invalid"),
+            },
+        )
+        raise
+
     try:
         connector_lifecycle.start()
     except ConnectorLifecycleError:

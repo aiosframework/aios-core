@@ -5,6 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     APP_NAME: str = "AIOS"
     APP_VERSION: str = "0.1.0"
+    DEPLOYMENT_MODE: str = "development"
 
     POSTGRES_HOST: str = "localhost"
     POSTGRES_PORT: int = 5432
