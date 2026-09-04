@@ -100,3 +100,21 @@ approval_read_principal = require_api_capability(Capability.APPROVAL_READ)
 
 
 approval_maintenance_principal = require_api_capability(Capability.APPROVAL_MAINTAIN)
+
+
+def execution_maintenance_principal(
+    principal: Annotated[
+        Principal,
+        Depends(authenticated_principal),
+    ],
+) -> Principal:
+    if not principal_has_capability(
+        principal,
+        Capability.EXECUTION_MAINTAIN,
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail=("Operation is not authorized."),
+        )
+
+    return principal

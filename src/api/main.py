@@ -12,6 +12,7 @@ from src.api.dependencies import (
     approval_principal,
     approval_read_principal,
     chat_principal,
+    execution_maintenance_principal,
     inventory_principal,
     session_delete_principal,
     session_read_principal,
@@ -45,6 +46,7 @@ from src.core.models import (
     ChatRequest,
     ChatResponse,
     ConnectorsResponse,
+    ExecutionAuditCleanupResponse,
     ExecutionAuditResponse,
     HealthResponse,
     ReadinessResponse,
@@ -575,4 +577,35 @@ def list_executions(
             }
             for record in records
         ]
+    }
+
+
+@app.post(
+    "/executions/cleanup",
+    response_model=(ExecutionAuditCleanupResponse),
+)
+def cleanup_execution_audit(
+    principal: Annotated[
+        Principal,
+        Depends(execution_maintenance_principal),
+    ],
+):
+    try:
+        deleted = execution_audit_repository.cleanup(
+            retention_days=(settings.EXECUTION_AUDIT_RETENTION_DAYS)
+        )
+    except ExecutionAuditValidationError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=("Execution audit maintenance configuration is invalid."),
+        ) from exc
+    except ExecutionAuditRepositoryError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=("Execution audit service is unavailable."),
+        ) from exc
+
+    return {
+        "deleted": deleted,
+        "retention_days": (settings.EXECUTION_AUDIT_RETENTION_DAYS),
     }

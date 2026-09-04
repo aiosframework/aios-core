@@ -136,3 +136,8 @@ class ExecutionAuditItem(BaseModel):
 
 class ExecutionAuditResponse(BaseModel):
     executions: list[ExecutionAuditItem]
+
+
+class ExecutionAuditCleanupResponse(BaseModel):
+    deleted: int
+    retention_days: int
