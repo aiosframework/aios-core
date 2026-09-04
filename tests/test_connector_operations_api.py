@@ -5,6 +5,7 @@ from fastapi.testclient import (
     TestClient,
 )
 
+import src.connectors.operations as connector_operations_module
 from src.api import main as api_main
 from src.connectors.operations import (
     ConnectorOperationsError,
@@ -301,3 +302,36 @@ def test_public_readiness_returns_503_on_lifecycle_drift(
             "token",
         ):
             assert forbidden not in body
+
+
+def test_readiness_fails_closed_on_malformed_mapping_with_no_connectors(
+    monkeypatch,
+):
+    runtime = build_tool_runtime(
+        filesystem_enabled=False,
+        filesystem_root=None,
+        filesystem_max_read_bytes=65536,
+        https_enabled=False,
+        approval_repository_instance=None,
+    )
+
+    def malformed_mapping(
+        registrations,
+    ):
+        raise ConnectorOperationsError("synthetic malformed mapping")
+
+    monkeypatch.setattr(
+        connector_operations_module,
+        "_connector_registrations",
+        malformed_mapping,
+    )
+
+    state = connector_readiness(
+        runtime.connector_registry,
+        runtime.connector_lifecycle,
+        runtime.tool_security_registrations,
+    )
+
+    assert state.ready is False
+    assert state.registered == 0
+    assert state.started == 0

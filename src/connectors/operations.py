@@ -120,7 +120,11 @@ def connector_readiness(
     try:
         mapped = set(_connector_registrations(registrations))
     except ConnectorOperationsError:
-        mapped = set()
+        return ConnectorReadiness(
+            ready=False,
+            registered=len(registered),
+            started=len(started),
+        )
 
     ready = registered == started == mapped
 
