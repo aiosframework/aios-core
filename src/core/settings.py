@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     QDRANT_PORT: int = 6333
     RAG_COLLECTION_NAME: str = "aios-rag"
     RAG_MAX_RESULTS: int = 8
+    RAG_MAX_CHUNK_CHARS: int = 12000
+    RAG_MAX_SOURCE_KEY_CHARS: int = 512
 
     API_AUTH_TOKEN: SecretStr | None = None
     API_AUTH_SUBJECT: str = "local-operator"
