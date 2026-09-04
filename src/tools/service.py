@@ -2,7 +2,6 @@ import logging
 from time import perf_counter
 from uuid import (
     UUID,
-    uuid4,
 )
 
 from src.approvals.base import (
@@ -11,6 +10,7 @@ from src.approvals.base import (
     ApprovalValidationError,
 )
 from src.approvals.postgres_repository import PostgresApprovalRepository
+from src.core.execution import ExecutionContext
 from src.tools.base import (
     Tool,
     ToolError,
@@ -171,9 +171,10 @@ class ToolService:
         tool: Tool,
         request: ToolRequest,
         result: ToolPolicyResult,
-    ) -> str | None:
+        execution_context: (ExecutionContext),
+    ) -> None:
         if result.decision is ToolPolicyDecision.ALLOW:
-            return None
+            return
 
         if result.decision is not (ToolPolicyDecision.APPROVAL_REQUIRED):
             raise ToolAuthorizationError(result.reason or ("Tool execution is not authorized."))
@@ -181,7 +182,10 @@ class ToolService:
         repository = self.approval_repository
 
         if repository is None:
-            raise ToolApprovalRequiredError(result.reason or ("Tool execution requires approval."))
+            raise ToolApprovalRequiredError(
+                result.reason or ("Tool execution requires approval."),
+                execution_id=(execution_context.execution_id),
+            )
 
         principal = request.principal
 
@@ -205,7 +209,9 @@ class ToolService:
             except ApprovalRepositoryError as exc:
                 raise ToolExecutionError("Approval repository operation failed.") from exc
 
-            return self._approval_execution_id(approval)
+            execution_context.adopt_persisted(self._approval_execution_id(approval))
+
+            return
 
         try:
             approval = repository.create(
@@ -219,12 +225,12 @@ class ToolService:
         except ApprovalRepositoryError as exc:
             raise ToolExecutionError("Approval repository operation failed.") from exc
 
-        approval_execution_id = self._approval_execution_id(approval)
+        execution_context.adopt_persisted(self._approval_execution_id(approval))
 
         raise ToolApprovalRequiredError(
             result.reason or ("Tool execution requires approval."),
             approval_id=(approval.approval_id),
-            execution_id=(approval_execution_id),
+            execution_id=(execution_context.execution_id),
         )
 
     def run(
@@ -233,10 +239,13 @@ class ToolService:
         request: ToolRequest,
         *,
         session_present: bool = False,
+        execution_context: (ExecutionContext | None) = None,
     ) -> ToolResult:
         started_at = perf_counter()
 
-        execution_id = str(uuid4())
+        active_execution_context = (
+            execution_context if execution_context is not None else ExecutionContext()
+        )
 
         normalized_name = name.strip().lower() or "<empty>"
 
@@ -253,14 +262,12 @@ class ToolService:
                 request,
             )
 
-            approval_execution_id = self._authorize(
+            self._authorize(
                 tool=tool,
                 request=request,
                 result=policy_result,
+                execution_context=(active_execution_context),
             )
-
-            if approval_execution_id is not None:
-                execution_id = approval_execution_id
 
             try:
                 result = tool.run(request)
@@ -274,17 +281,8 @@ class ToolService:
                 raise ToolExecutionError(f"tool '{normalized_name}' returned an invalid result.")
 
         except Exception as exc:
-            if (
-                isinstance(
-                    exc,
-                    ToolApprovalRequiredError,
-                )
-                and exc.execution_id is not None
-            ):
-                execution_id = exc.execution_id
-
             self._record(
-                execution_id=(execution_id),
+                execution_id=(active_execution_context.execution_id),
                 tool_name=(normalized_name),
                 started_at=started_at,
                 success=False,
@@ -296,7 +294,7 @@ class ToolService:
             raise
 
         self._record(
-            execution_id=execution_id,
+            execution_id=(active_execution_context.execution_id),
             tool_name=(normalized_name),
             started_at=started_at,
             success=True,

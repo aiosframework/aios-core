@@ -5,6 +5,8 @@ from uuid import UUID, uuid4
 import pytest
 
 import src.tools.observability as observability_module
+from src.agents.base import AgentRequest
+from src.core.execution import ExecutionContext
 from src.core.models import (
     AgentRunRequest,
     ApprovalAuditItem,
@@ -324,3 +326,113 @@ def test_execution_correlation_migration_is_fail_closed():
     assert "create index" in source
     assert "execution_id <> approval_id" in source
     assert "create unique index" not in source
+
+
+def test_agent_execution_context_is_server_owned():
+    attacker_value = "client-controlled-execution"
+
+    request = AgentRequest(
+        message="synthetic",
+        session_id=None,
+        principal=None,
+        approval_id=None,
+        context={
+            "execution_id": (attacker_value),
+        },
+    )
+
+    UUID(request.execution_context.execution_id)
+
+    assert request.execution_context.execution_id != attacker_value
+
+
+def test_approval_flow_adopts_persisted_execution_id():
+    observer = CaptureObserver()
+
+    repository = CorrelationApprovalRepository()
+
+    service = build_service(
+        observer,
+        repository,
+    )
+
+    initial_context = ExecutionContext()
+
+    with pytest.raises(
+        ToolApprovalRequiredError,
+    ):
+        service.run(
+            "correlated-tool",
+            operator_request(),
+            session_present=True,
+            execution_context=(initial_context),
+        )
+
+    persisted = repository.record.execution_id
+
+    assert initial_context.execution_id == persisted
+
+    assert observer.events[-1].execution_id == persisted
+
+    retry_context = ExecutionContext()
+
+    service.run(
+        "correlated-tool",
+        operator_request(approval_id=(repository.record.approval_id)),
+        session_present=True,
+        execution_context=(retry_context),
+    )
+
+    assert retry_context.execution_id == persisted
+
+    assert observer.events[-1].execution_id == persisted
+
+
+def test_untrusted_tool_context_cannot_override_execution_id():
+    observer = CaptureObserver()
+
+    repository = CorrelationApprovalRepository()
+
+    service = build_service(
+        observer,
+        repository,
+    )
+
+    base_request = operator_request()
+
+    request = ToolRequest(
+        arguments={},
+        principal=(base_request.principal),
+        session_id=(base_request.session_id),
+        approval_id=None,
+        context={
+            "execution_id": ("client-controlled"),
+            "trace_id": ("client-trace"),
+        },
+    )
+
+    with pytest.raises(
+        ToolApprovalRequiredError,
+    ):
+        service.run(
+            "correlated-tool",
+            request,
+        )
+
+    assert observer.events[-1].execution_id == repository.record.execution_id
+
+    assert observer.events[-1].execution_id != "client-controlled"
+
+    assert observer.events[-1].execution_id != "client-trace"
+
+
+def test_public_models_expose_no_execution_context():
+    for model in (
+        AgentRunRequest,
+        ChatRequest,
+    ):
+        fields = set(model.model_fields)
+
+        assert "execution_context" not in fields
+
+        assert "execution_id" not in fields

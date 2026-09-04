@@ -262,7 +262,8 @@ class LangGraphToolAgent:
                         approval_id=context.request.approval_id,
                         context=context.request.context,
                     ),
-                    session_present=(context.request.session_id is not None),
+                    session_present=context.request.session_id is not None,
+                    execution_context=context.request.execution_context,
                 )
             except ToolApprovalRequiredError as exc:
                 raise AgentApprovalRequiredError(

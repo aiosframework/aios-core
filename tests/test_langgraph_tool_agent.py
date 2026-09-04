@@ -629,85 +629,32 @@ def test_graph_preserves_tool_authorization_signal():
         )
 
 
-def test_graph_propagates_trusted_principal_to_tool_request(
-    monkeypatch,
-):
+def test_graph_propagates_trusted_principal_to_tool_request(monkeypatch):
     gateway = FakeGateway(
         [
-            {
-                "model": "aios-free",
-                "response": None,
-                "tool_calls": [tool_call()],
-            },
-            {
-                "model": "aios-free",
-                "response": "42",
-            },
+            {"model": "aios-free", "response": None, "tool_calls": [tool_call()]},
+            {"model": "aios-free", "response": "42"},
         ]
     )
-
     agent = build_agent(gateway)
-
     captured_requests = []
     original_run = agent.tool_service.run
 
-    def recording_run(
-        name,
-        request,
-        *,
-        session_present=False,
-    ):
+    def recording_run(name, request, *, session_present=False, execution_context=None):
         captured_requests.append(request)
-
         return original_run(
-            name,
-            request,
-            session_present=session_present,
+            name, request, session_present=session_present, execution_context=execution_context
         )
 
-    monkeypatch.setattr(
-        agent.tool_service,
-        "run",
-        recording_run,
-    )
-
-    principal = Principal(
-        subject="operator-1",
-        roles=frozenset(
-            {
-                "operator",
-            }
-        ),
-    )
-
-    untrusted_context = {
-        "subject": "spoofed-user",
-        "roles": [
-            "approver",
-        ],
-        "approved": True,
-    }
-
-    agent.run(
-        AgentRequest(
-            message="calculate",
-            principal=principal,
-            context=untrusted_context,
-        )
-    )
-
+    monkeypatch.setattr(agent.tool_service, "run", recording_run)
+    principal = Principal(subject="operator-1", roles=frozenset({"operator"}))
+    untrusted_context = {"subject": "spoofed-user", "roles": ["approver"], "approved": True}
+    agent.run(AgentRequest(message="calculate", principal=principal, context=untrusted_context))
     assert len(captured_requests) == 1
-
     tool_request = captured_requests[0]
-
     assert tool_request.principal is principal
     assert tool_request.principal.subject == "operator-1"
-    assert tool_request.principal.roles == frozenset(
-        {
-            "operator",
-        }
-    )
-
+    assert tool_request.principal.roles == frozenset({"operator"})
     assert tool_request.context == untrusted_context
     assert tool_request.context["subject"] == "spoofed-user"
     assert tool_request.context["approved"] is True
