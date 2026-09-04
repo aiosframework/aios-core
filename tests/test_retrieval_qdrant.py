@@ -1,6 +1,9 @@
 from types import SimpleNamespace
 
 import pytest
+
+from src.api import main as api_main
+from src.core.settings import settings
 from src.retrieval.base import (
     RetrievalStoreError,
     RetrievalValidationError,
@@ -12,9 +15,6 @@ from src.retrieval.qdrant_store import (
 from src.retrieval.runtime import (
     retrieval_store,
 )
-
-from src.api import main as api_main
-from src.core.settings import settings
 
 
 class FakeQdrantClient:
