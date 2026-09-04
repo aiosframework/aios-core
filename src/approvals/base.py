@@ -1,10 +1,14 @@
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import (
+    dataclass,
+    field,
+)
 from datetime import datetime
 from enum import Enum
 from hashlib import sha256
 from math import isfinite
+from uuid import uuid4
 
 
 class ApprovalError(RuntimeError):
@@ -47,6 +51,7 @@ class ApprovalRecord:
     expires_at: datetime
     decided_at: datetime | None
     consumed_at: datetime | None
+    execution_id: str = field(default_factory=lambda: str(uuid4()))
 
 
 def _canonical_json_value(

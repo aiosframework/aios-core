@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 
@@ -95,23 +96,18 @@ def row(
     now = datetime.now(UTC)
 
     return {
-        "approval_id": ("11111111-1111-1111-1111-111111111111"),
+        "approval_id": "11111111-1111-1111-1111-111111111111",
         "requester_subject": "requester",
         "tool_name": "calculator",
-        "arguments_sha256": (
-            fingerprint_tool_arguments(
-                {
-                    "a": 1,
-                }
-            )
-        ),
+        "arguments_sha256": fingerprint_tool_arguments({"a": 1}),
         "session_id": "session-1",
         "status": status,
-        "decided_by_subject": (None if status == "pending" else "approver"),
+        "decided_by_subject": None if status == "pending" else "approver",
         "created_at": now,
         "expires_at": now,
-        "decided_at": (None if status == "pending" else now),
+        "decided_at": None if status == "pending" else now,
         "consumed_at": None,
+        "execution_id": str(uuid4()),
     }
 
 

@@ -1,5 +1,9 @@
 import logging
 from time import perf_counter
+from uuid import (
+    UUID,
+    uuid4,
+)
 
 from src.approvals.base import (
     ApprovalConsumptionError,
@@ -54,9 +58,12 @@ class ToolApprovalRequiredError(ToolServiceError):
         message: str,
         *,
         approval_id: str | None = None,
+        execution_id: str | None = None,
     ):
         super().__init__(message)
+
         self.approval_id = approval_id
+        self.execution_id = execution_id
 
 
 class ToolService:
@@ -75,33 +82,32 @@ class ToolService:
     def _record(
         self,
         *,
+        execution_id: str,
         tool_name: str,
         started_at: float,
         success: bool,
         error_type: str | None,
         session_present: bool,
-        policy_result: ToolPolicyResult | None,
+        policy_result: (ToolPolicyResult | None),
     ) -> None:
         if self.observer is None:
             return
 
         event = ToolExecutionEvent(
+            execution_id=execution_id,
             tool_name=tool_name,
             duration_ms=(perf_counter() - started_at) * 1000,
             success=success,
             error_type=error_type,
-            session_present=session_present,
+            session_present=(session_present),
             policy_decision=(policy_result.decision.value if policy_result is not None else None),
             policy_source=(policy_result.source.value if policy_result is not None else None),
         )
 
         try:
             self.observer.record(event)
-        except Exception:
-            logger.warning(
-                "Tool execution observer failed.",
-                exc_info=True,
-            )
+        except Exception:  # noqa: BLE001
+            logger.warning("Tool execution observer failed.")
 
     def _evaluate_policy(
         self,
@@ -117,15 +123,57 @@ class ToolService:
 
         return self.policy.evaluate(policy_input)
 
+    @staticmethod
+    def _approval_execution_id(
+        approval: object,
+    ) -> str:
+        approval_id = getattr(
+            approval,
+            "approval_id",
+            None,
+        )
+
+        execution_id = getattr(
+            approval,
+            "execution_id",
+            None,
+        )
+
+        if (
+            not isinstance(
+                approval_id,
+                str,
+            )
+            or not approval_id.strip()
+            or not isinstance(
+                execution_id,
+                str,
+            )
+            or not execution_id.strip()
+        ):
+            raise ToolExecutionError("Approval repository returned invalid correlation metadata.")
+
+        try:
+            normalized_execution_id = str(UUID(execution_id.strip()))
+        except ValueError as exc:
+            raise ToolExecutionError(
+                "Approval repository returned invalid correlation metadata."
+            ) from exc
+
+        if normalized_execution_id == approval_id.strip().lower():
+            raise ToolExecutionError("Approval repository returned invalid correlation metadata.")
+
+        return normalized_execution_id
+
     def _authorize(
         self,
         *,
         tool: Tool,
         request: ToolRequest,
         result: ToolPolicyResult,
-    ) -> None:
+    ) -> str | None:
         if result.decision is ToolPolicyDecision.ALLOW:
-            return
+            return None
 
         if result.decision is not (ToolPolicyDecision.APPROVAL_REQUIRED):
             raise ToolAuthorizationError(result.reason or ("Tool execution is not authorized."))
@@ -142,10 +190,10 @@ class ToolService:
 
         if request.approval_id is not None:
             try:
-                repository.consume(
+                approval = repository.consume(
                     approval_id=(request.approval_id),
                     requester_subject=(principal.subject),
-                    tool_name=tool.name,
+                    tool_name=(tool.name),
                     arguments=(request.arguments),
                     session_id=(request.session_id),
                 )
@@ -153,17 +201,17 @@ class ToolService:
                 ApprovalConsumptionError,
                 ApprovalValidationError,
             ) as exc:
-                raise ToolAuthorizationError("Tool execution is not authorized.") from exc
+                raise (ToolAuthorizationError("Tool execution is not authorized.")) from exc
             except ApprovalRepositoryError as exc:
                 raise ToolExecutionError("Approval repository operation failed.") from exc
 
-            return
+            return self._approval_execution_id(approval)
 
         try:
             approval = repository.create(
                 requester_subject=(principal.subject),
                 tool_name=tool.name,
-                arguments=request.arguments,
+                arguments=(request.arguments),
                 session_id=(request.session_id),
             )
         except ApprovalValidationError as exc:
@@ -171,9 +219,12 @@ class ToolService:
         except ApprovalRepositoryError as exc:
             raise ToolExecutionError("Approval repository operation failed.") from exc
 
+        approval_execution_id = self._approval_execution_id(approval)
+
         raise ToolApprovalRequiredError(
             result.reason or ("Tool execution requires approval."),
             approval_id=(approval.approval_id),
+            execution_id=(approval_execution_id),
         )
 
     def run(
@@ -184,7 +235,11 @@ class ToolService:
         session_present: bool = False,
     ) -> ToolResult:
         started_at = perf_counter()
+
+        execution_id = str(uuid4())
+
         normalized_name = name.strip().lower() or "<empty>"
+
         policy_result: ToolPolicyResult | None = None
 
         try:
@@ -193,12 +248,19 @@ class ToolService:
             except ToolRegistryError as exc:
                 raise ToolNotFoundError(str(exc)) from exc
 
-            policy_result = self._evaluate_policy(tool, request)
-            self._authorize(
+            policy_result = self._evaluate_policy(
+                tool,
+                request,
+            )
+
+            approval_execution_id = self._authorize(
                 tool=tool,
                 request=request,
                 result=policy_result,
             )
+
+            if approval_execution_id is not None:
+                execution_id = approval_execution_id
 
             try:
                 result = tool.run(request)
@@ -212,23 +274,35 @@ class ToolService:
                 raise ToolExecutionError(f"tool '{normalized_name}' returned an invalid result.")
 
         except Exception as exc:
+            if (
+                isinstance(
+                    exc,
+                    ToolApprovalRequiredError,
+                )
+                and exc.execution_id is not None
+            ):
+                execution_id = exc.execution_id
+
             self._record(
-                tool_name=normalized_name,
+                execution_id=(execution_id),
+                tool_name=(normalized_name),
                 started_at=started_at,
                 success=False,
-                error_type=type(exc).__name__,
-                session_present=session_present,
-                policy_result=policy_result,
+                error_type=(type(exc).__name__),
+                session_present=(session_present),
+                policy_result=(policy_result),
             )
+
             raise
 
         self._record(
-            tool_name=normalized_name,
+            execution_id=execution_id,
+            tool_name=(normalized_name),
             started_at=started_at,
             success=True,
             error_type=None,
-            session_present=session_present,
-            policy_result=policy_result,
+            session_present=(session_present),
+            policy_result=(policy_result),
         )
 
         return result

@@ -32,29 +32,22 @@ def approval_row(
 ):
     if approval_id is None:
         approval_id = str(uuid4())
-
     if arguments_sha256 is None:
-        arguments_sha256 = fingerprint_tool_arguments(
-            {
-                "a": 1,
-                "b": 2,
-            }
-        )
-
+        arguments_sha256 = fingerprint_tool_arguments({"a": 1, "b": 2})
     now = datetime.now(UTC)
-
     return {
         "approval_id": approval_id,
-        "requester_subject": (requester_subject),
+        "requester_subject": requester_subject,
         "tool_name": tool_name,
-        "arguments_sha256": (arguments_sha256),
+        "arguments_sha256": arguments_sha256,
         "session_id": session_id,
         "status": status,
-        "decided_by_subject": (decided_by_subject),
+        "decided_by_subject": decided_by_subject,
         "created_at": now,
         "expires_at": now,
         "decided_at": decided_at,
         "consumed_at": consumed_at,
+        "execution_id": str(uuid4()),
     }
 
 

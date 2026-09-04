@@ -1,6 +1,10 @@
 import logging
-from dataclasses import dataclass
+from dataclasses import (
+    dataclass,
+    field,
+)
 from typing import Protocol
+from uuid import uuid4
 
 logger = logging.getLogger("aios.tools")
 
@@ -14,6 +18,7 @@ class ToolExecutionEvent:
     session_present: bool
     policy_decision: str | None = None
     policy_source: str | None = None
+    execution_id: str = field(default_factory=lambda: str(uuid4()))
 
 
 class ToolExecutionObserver(Protocol):
@@ -28,11 +33,7 @@ class LoggingToolExecutionObserver:
         self,
         event: ToolExecutionEvent,
     ) -> None:
-        log = (
-            logger.info
-            if event.success
-            else logger.warning
-        )
+        log = logger.info if event.success else logger.warning
 
         log(
             "tool_execution tool=%s "
@@ -49,4 +50,7 @@ class LoggingToolExecutionObserver:
             event.session_present,
             event.policy_decision,
             event.policy_source,
+            extra={
+                "execution_id": (event.execution_id),
+            },
         )

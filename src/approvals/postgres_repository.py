@@ -127,6 +127,7 @@ class PostgresApprovalRepository:
     ) -> ApprovalRecord:
         return ApprovalRecord(
             approval_id=str(row["approval_id"]),
+            execution_id=str(row["execution_id"]),
             requester_subject=str(row["requester_subject"]),
             tool_name=str(row["tool_name"]),
             arguments_sha256=str(row["arguments_sha256"]),
@@ -145,6 +146,7 @@ class PostgresApprovalRepository:
     def _returning_columns() -> str:
         return """
             approval_id,
+            execution_id,
             requester_subject,
             tool_name,
             arguments_sha256,
