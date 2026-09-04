@@ -34,6 +34,7 @@ def provider():
         api_key="server-secret",
         model="aios-embedding",
         max_input_chars=20,
+        dimensions=3,
         max_dimensions=8,
     )
 
@@ -91,6 +92,7 @@ def test_embed_uses_server_model_and_auth(
     assert captured["json"] == {
         "model": "aios-embedding",
         "input": "hello",
+        "dimensions": 3,
     }
 
     assert captured["headers"] == {"Authorization": "Bearer server-secret"}
@@ -120,6 +122,7 @@ def test_embed_rejects_invalid_input(
         [True],
         ["0.1"],
         [float("nan")],
+        [0.1, 0.2],
         [0.1] * 9,
     ),
 )
@@ -211,5 +214,6 @@ def test_constructor_rejects_invalid_configuration():
             api_key="secret",
             model="aios-embedding",
             max_input_chars=20,
+            dimensions=3,
             max_dimensions=8,
         )

@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     LITELLM_MODEL: str = "aios-free"
     LITELLM_EMBEDDING_MODEL: str = "aios-embedding"
     EMBEDDING_MAX_INPUT_CHARS: int = 12000
+    EMBEDDING_DIMENSIONS: int = 1536
     EMBEDDING_MAX_DIMENSIONS: int = 8192
 
     model_config = SettingsConfigDict(
