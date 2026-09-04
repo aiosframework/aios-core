@@ -6,6 +6,7 @@ import redis
 from qdrant_client import QdrantClient
 
 from src.agents.base import AgentRequest
+from src.agents.observability import LoggingAgentExecutionObserver
 from src.agents.runtime import agent_registry
 from src.agents.service import (
     AgentApprovalRequiredServiceError,
@@ -58,7 +59,7 @@ class AIEngineDependencyError(RuntimeError):
 
 
 def _build_agent_service() -> AgentService:
-    return AgentService(registry=agent_registry)
+    return AgentService(registry=agent_registry, observer=LoggingAgentExecutionObserver())
 
 
 def _build_conversation_service() -> ConversationService:
