@@ -9,6 +9,11 @@ model_list:
       model: openrouter/dots-studio/dots-3-note-preview:free
       api_key: os.environ/OPENROUTER_API_KEY
 
+  - model_name: aios-embedding
+    litellm_params:
+      model: openrouter/openai/text-embedding-3-small
+      api_key: os.environ/OPENROUTER_API_KEY
+
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
 

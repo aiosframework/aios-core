@@ -16,6 +16,7 @@ class LiteLLMEmbeddingProvider:
         api_key: str,
         model: str,
         max_input_chars: int,
+        dimensions: int,
         max_dimensions: int,
     ):
         normalized_url = base_url.strip().rstrip("/") if isinstance(base_url, str) else ""
@@ -46,10 +47,19 @@ class LiteLLMEmbeddingProvider:
         ):
             raise EmbeddingValidationError("Embedding dimension limit configuration is invalid.")
 
+        if (
+            isinstance(dimensions, bool)
+            or not isinstance(dimensions, int)
+            or dimensions < 1
+            or dimensions > max_dimensions
+        ):
+            raise EmbeddingValidationError("Embedding dimension configuration is invalid.")
+
         self._base_url = normalized_url
         self._api_key = api_key.strip()
         self.model = normalized_model
         self.max_input_chars = max_input_chars
+        self.dimensions = dimensions
         self.max_dimensions = max_dimensions
 
     def _normalize_text(
@@ -83,6 +93,7 @@ class LiteLLMEmbeddingProvider:
                 json={
                     "model": self.model,
                     "input": normalized_text,
+                    "dimensions": self.dimensions,
                 },
                 timeout=10,
             )
@@ -111,6 +122,9 @@ class LiteLLMEmbeddingProvider:
             raise EmbeddingProviderError("Embedding response is invalid.")
 
         embedding = item.get("embedding")
+
+        if not isinstance(embedding, list) or len(embedding) != self.dimensions:
+            raise EmbeddingProviderError("Embedding response is invalid.")
 
         if not isinstance(embedding, list) or not embedding or len(embedding) > self.max_dimensions:
             raise EmbeddingProviderError("Embedding response is invalid.")
