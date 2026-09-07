@@ -85,6 +85,8 @@ def require_api_capability(
 
 inventory_principal = require_api_capability(Capability.INVENTORY_READ)
 
+document_ingest_principal = require_api_capability(Capability.DOCUMENT_INGEST)
+
 chat_principal = require_api_capability(Capability.CHAT_EXECUTE)
 
 agent_principal = require_api_capability(Capability.AGENT_EXECUTE)

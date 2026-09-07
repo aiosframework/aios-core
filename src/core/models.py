@@ -1,6 +1,8 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.core.settings import settings
 
 
 class HealthResponse(BaseModel):
@@ -148,3 +150,20 @@ class MaintenanceStatusResponse(BaseModel):
     approval_eligible_count: int
     execution_retention_days: int
     execution_eligible_count: int
+
+
+class DocumentIngestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_key: str = Field(
+        min_length=1,
+        max_length=settings.RAG_MAX_SOURCE_KEY_CHARS,
+    )
+    text: str = Field(
+        min_length=1,
+        max_length=settings.RAG_MAX_DOCUMENT_CHARS,
+    )
+
+
+class DocumentIngestResponse(BaseModel):
+    document_ids: list[str]
