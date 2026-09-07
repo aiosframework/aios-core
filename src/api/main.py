@@ -12,6 +12,7 @@ from src.api.dependencies import (
     approval_principal,
     approval_read_principal,
     chat_principal,
+    document_ingest_principal,
     execution_maintenance_principal,
     inventory_principal,
     session_delete_principal,
@@ -50,6 +51,8 @@ from src.core.models import (
     ChatRequest,
     ChatResponse,
     ConnectorsResponse,
+    DocumentIngestRequest,
+    DocumentIngestResponse,
     ExecutionAuditCleanupResponse,
     ExecutionAuditResponse,
     HealthResponse,
@@ -61,6 +64,20 @@ from src.core.models import (
     ToolsResponse,
 )
 from src.core.settings import settings
+from src.embeddings.base import (
+    EmbeddingProviderError,
+    EmbeddingValidationError,
+)
+from src.ingestion.authorized_service import (
+    DocumentIngestionAuthorizationError,
+)
+from src.ingestion.base import (
+    IngestionStoreError,
+    IngestionValidationError,
+)
+from src.ingestion.runtime import (
+    authorized_document_ingestion_service,
+)
 from src.llm.router import model_router
 from src.observability.execution_audit import (
     ExecutionAuditRepositoryError,
@@ -158,6 +175,50 @@ def root():
 @app.get("/health", response_model=HealthResponse)
 def health():
     return engine.health()
+
+
+@app.post(
+    "/documents/ingest",
+    response_model=DocumentIngestResponse,
+)
+def ingest_document(
+    request: DocumentIngestRequest,
+    principal: Annotated[
+        Principal,
+        Depends(document_ingest_principal),
+    ],
+):
+    try:
+        document_ids = authorized_document_ingestion_service.ingest_document(
+            principal=principal,
+            source_key=request.source_key,
+            text=request.text,
+        )
+    except (
+        IngestionValidationError,
+        EmbeddingValidationError,
+    ) as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+    except DocumentIngestionAuthorizationError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail="Operation is not authorized.",
+        ) from exc
+    except (
+        IngestionStoreError,
+        EmbeddingProviderError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Document ingestion is unavailable.",
+        ) from exc
+
+    return DocumentIngestResponse(
+        document_ids=list(document_ids),
+    )
 
 
 @app.post(
