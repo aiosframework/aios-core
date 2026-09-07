@@ -5,6 +5,7 @@ from src.security.base import Principal
 
 class Capability(str, Enum):
     INVENTORY_READ = "inventory.read"
+    DOCUMENT_INGEST = "document.ingest"
     CHAT_EXECUTE = "chat.execute"
     AGENT_EXECUTE = "agent.execute"
     SESSION_READ = "session.read"
