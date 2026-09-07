@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     RAG_MAX_RESULTS: int = 8
     RAG_MAX_CHUNK_CHARS: int = 12000
     RAG_MAX_SOURCE_KEY_CHARS: int = 512
+    RAG_CHUNK_SIZE_CHARS: int = 4000
+    RAG_CHUNK_OVERLAP_CHARS: int = 400
+    RAG_MAX_DOCUMENT_CHARS: int = 1_000_000
 
     API_AUTH_TOKEN: SecretStr | None = None
     API_AUTH_SUBJECT: str = "local-operator"

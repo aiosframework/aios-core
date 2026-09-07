@@ -1,7 +1,7 @@
 import hashlib
 import math
+import uuid
 from collections.abc import Sequence
-from uuid import NAMESPACE_URL, uuid5
 
 from src.ingestion.base import IngestionValidationError
 
@@ -63,17 +63,31 @@ def normalize_vector(
     return normalized
 
 
+def normalize_chunk_index(
+    chunk_index: int,
+) -> int:
+    if (
+        isinstance(chunk_index, bool)
+        or not isinstance(chunk_index, int)
+        or chunk_index < 0
+        or chunk_index > 1_000_000
+    ):
+        raise IngestionValidationError("Ingestion chunk index is invalid.")
+
+    return chunk_index
+
+
 def deterministic_point_id(
-    *,
     owner_subject: str,
     source_key: str,
+    chunk_index: int,
     text: str,
 ) -> str:
     content_digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     return str(
-        uuid5(
-            NAMESPACE_URL,
-            (f"aios-rag:{owner_subject}:{source_key}:{content_digest}"),
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            (f"aios-rag:{owner_subject}:{source_key}:{chunk_index}:{content_digest}"),
         )
     )

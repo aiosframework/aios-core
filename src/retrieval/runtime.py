@@ -1,14 +1,8 @@
-from qdrant_client import QdrantClient
-
+from src.core.rag_runtime import rag_document_store
 from src.core.settings import settings
-from src.retrieval.qdrant_store import QdrantRetrievalStore
+from src.retrieval.haystack_store import HaystackRetrievalStore
 
-retrieval_store = QdrantRetrievalStore(
-    client=QdrantClient(
-        host=settings.QDRANT_HOST,
-        port=settings.QDRANT_PORT,
-        timeout=2,
-    ),
-    collection_name=settings.RAG_COLLECTION_NAME,
+retrieval_store = HaystackRetrievalStore(
+    document_store=rag_document_store,
     max_results=settings.RAG_MAX_RESULTS,
 )
