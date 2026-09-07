@@ -238,6 +238,7 @@ def chat(
             profile=request.profile,
             session_id=request.session_id,
             principal=principal,
+            **({"rag": True} if request.rag else {}),
         )
     except AIEngineInputError as exc:
         raise HTTPException(

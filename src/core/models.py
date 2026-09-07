@@ -20,6 +20,7 @@ class ChatRequest(BaseModel):
         min_length=1,
         max_length=128,
     )
+    rag: bool = False
 
 
 class ChatResponse(BaseModel):
