@@ -1,8 +1,12 @@
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
-from qdrant_client import QdrantClient
-from qdrant_client.http import models
+from haystack_integrations.components.retrievers.qdrant import (
+    QdrantEmbeddingRetriever,
+)
+from haystack_integrations.document_stores.qdrant import (
+    QdrantDocumentStore,
+)
 
 from src.retrieval.base import (
     RetrievalStoreError,
@@ -11,19 +15,13 @@ from src.retrieval.base import (
 )
 
 
-class QdrantRetrievalStore:
+class HaystackRetrievalStore:
     def __init__(
         self,
         *,
-        client: QdrantClient,
-        collection_name: str,
+        document_store: QdrantDocumentStore,
         max_results: int,
     ):
-        normalized_collection = collection_name.strip() if isinstance(collection_name, str) else ""
-
-        if not normalized_collection:
-            raise RetrievalValidationError("Retrieval collection configuration is invalid.")
-
         if (
             isinstance(max_results, bool)
             or not isinstance(max_results, int)
@@ -32,9 +30,14 @@ class QdrantRetrievalStore:
         ):
             raise RetrievalValidationError("Retrieval limit configuration is invalid.")
 
-        self._client = client
-        self.collection_name = normalized_collection
         self.max_results = max_results
+        self.collection_name = str(getattr(document_store, "index", "")).strip()
+        self._retriever = QdrantEmbeddingRetriever(
+            document_store=document_store,
+            top_k=max_results,
+            return_embedding=False,
+            filter_policy="replace",
+        )
 
     @staticmethod
     def _vector(
@@ -86,6 +89,16 @@ class QdrantRetrievalStore:
 
         return limit
 
+    @staticmethod
+    def _owner_filter(
+        owner_subject: str,
+    ) -> dict:
+        return {
+            "field": "meta.owner_subject",
+            "operator": "==",
+            "value": owner_subject,
+        }
+
     def search(
         self,
         *,
@@ -98,52 +111,36 @@ class QdrantRetrievalStore:
         normalized_limit = self._limit(limit)
 
         try:
-            response = self._client.query_points(
-                collection_name=self.collection_name,
-                query=normalized_vector,
-                query_filter=models.Filter(
-                    must=[
-                        models.FieldCondition(
-                            key="owner_subject",
-                            match=models.MatchValue(value=normalized_owner),
-                        )
-                    ]
-                ),
-                limit=normalized_limit,
-                with_payload=["text"],
-                with_vectors=False,
+            response = self._retriever.run(
+                query_embedding=normalized_vector,
+                filters=self._owner_filter(normalized_owner),
+                top_k=normalized_limit,
+                return_embedding=False,
             )
         except Exception as exc:
             raise RetrievalStoreError("Vector retrieval failed.") from exc
 
-        points = getattr(
-            response,
-            "points",
-            None,
-        )
+        if not isinstance(response, dict):
+            raise RetrievalStoreError("Vector retrieval returned invalid data.")
 
-        if not isinstance(points, list):
+        documents = response.get("documents")
+
+        if not isinstance(documents, list):
             raise RetrievalStoreError("Vector retrieval returned invalid data.")
 
         results = []
 
-        for point in points:
-            payload = getattr(
-                point,
-                "payload",
+        for document in documents:
+            text = getattr(
+                document,
+                "content",
                 None,
             )
-
             score = getattr(
-                point,
+                document,
                 "score",
                 None,
             )
-
-            if not isinstance(payload, Mapping):
-                raise RetrievalStoreError("Vector retrieval returned invalid data.")
-
-            text = payload.get("text")
 
             if (
                 not isinstance(text, str)
