@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from src.embeddings.base import (
     EmbeddingProvider,
     EmbeddingProviderError,
@@ -12,6 +14,18 @@ from src.retrieval.base import (
 
 class ChatRAGError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class ChatRAGSource:
+    label: str
+    source_key: str
+
+
+@dataclass(frozen=True)
+class ChatRAGResult:
+    context: str
+    sources: tuple[ChatRAGSource, ...]
 
 
 class ChatRAGService:
@@ -46,7 +60,7 @@ class ChatRAGService:
         *,
         message: str,
         owner_subject: str,
-    ) -> str | None:
+    ) -> ChatRAGResult | None:
         if not isinstance(message, str) or not message.strip():
             raise ValueError("Chat retrieval query is invalid.")
 
@@ -72,14 +86,57 @@ class ChatRAGService:
         if not chunks:
             return None
 
-        context = "\n\n".join(
-            f"[Chunk {index}]\n{chunk.text}"
-            for index, chunk in enumerate(
-                chunks,
-                start=1,
-            )
+        source_labels: dict[str, str] = {}
+        sources: list[ChatRAGSource] = []
+        context_parts: list[str] = []
+        used_chars = 0
+
+        for chunk in chunks:
+            if not isinstance(chunk.source_key, str) or not chunk.source_key.strip():
+                raise ChatRAGError("Chat retrieval failed.")
+
+            source_key = chunk.source_key.strip()
+            label = source_labels.get(source_key)
+            is_new_source = label is None
+
+            if label is None:
+                label = f"Source {len(sources) + 1}"
+
+            separator = "\n\n" if context_parts else ""
+            header = f"[{label}]\n"
+            available = self.max_context_chars - used_chars - len(separator) - len(header)
+
+            if available < 1:
+                break
+
+            chunk_text = chunk.text.strip()
+            projected_text = chunk_text[:available].rstrip()
+
+            if not projected_text:
+                break
+
+            if is_new_source:
+                source_labels[source_key] = label
+                sources.append(
+                    ChatRAGSource(
+                        label=label,
+                        source_key=source_key,
+                    )
+                )
+
+            part = separator + header + projected_text
+            context_parts.append(part)
+            used_chars += len(part)
+
+            if len(projected_text) < len(chunk_text):
+                break
+
+        context = "".join(context_parts)
+
+        if not context:
+            return None
+
+        return ChatRAGResult(
+            context=context,
+            sources=tuple(sources),
         )
-
-        normalized = context[: self.max_context_chars].rstrip()
-
-        return normalized or None

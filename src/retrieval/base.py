@@ -7,6 +7,7 @@ from typing import Protocol
 class RetrievedChunk:
     text: str
     score: float
+    source_key: str
 
 
 class RetrievalStore(Protocol):

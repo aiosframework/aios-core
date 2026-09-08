@@ -107,6 +107,7 @@ def test_safe_projection_returns_only_chunk(
         score=0.75,
         meta={
             "owner_subject": "owner-a",
+            "source_key": "source-a",
             "private_marker": "secret",
         },
         embedding=[1.0, 0.0],
@@ -127,6 +128,7 @@ def test_safe_projection_returns_only_chunk(
         RetrievedChunk(
             text="safe chunk",
             score=0.75,
+            source_key="source-a",
         )
     ]
 
@@ -139,6 +141,58 @@ def test_safe_projection_returns_only_chunk(
         result[0],
         "embedding",
     )
+
+    assert not hasattr(
+        result[0],
+        "owner_subject",
+    )
+
+
+@pytest.mark.parametrize(
+    "meta",
+    (
+        None,
+        {},
+        {"owner_subject": "owner-a"},
+        {
+            "owner_subject": "owner-a",
+            "source_key": "",
+        },
+        {
+            "owner_subject": "owner-a",
+            "source_key": 123,
+        },
+        {
+            "owner_subject": "owner-b",
+            "source_key": "source-a",
+        },
+    ),
+)
+def test_invalid_provenance_fails_closed(
+    monkeypatch,
+    meta,
+):
+    document = SimpleNamespace(
+        content="safe chunk",
+        score=0.75,
+        meta=meta,
+        embedding=[1.0, 0.0],
+    )
+
+    store, _ = make_store(
+        monkeypatch,
+        response={"documents": [document]},
+    )
+
+    with pytest.raises(
+        RetrievalStoreError,
+        match=("^Vector retrieval returned invalid data\\.$"),
+    ):
+        store.search(
+            vector=[1.0, 0.0],
+            owner_subject="owner-a",
+            limit=1,
+        )
 
 
 @pytest.mark.parametrize(

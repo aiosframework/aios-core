@@ -224,6 +224,7 @@ def ingest_document(
 @app.post(
     "/chat",
     response_model=ChatResponse,
+    response_model_exclude_none=True,
 )
 def chat(
     request: ChatRequest,
