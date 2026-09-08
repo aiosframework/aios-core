@@ -23,10 +23,16 @@ class ChatRequest(BaseModel):
     rag: bool = False
 
 
+class ChatSource(BaseModel):
+    label: str
+    source_key: str
+
+
 class ChatResponse(BaseModel):
     session_id: str
     model: str
     response: str
+    sources: list[ChatSource] | None = None
 
 
 class RoutingProfile(BaseModel):

@@ -2,7 +2,11 @@ import pytest
 
 from src.embeddings.base import EmbeddingProviderError
 from src.retrieval.base import RetrievalStoreError, RetrievedChunk
-from src.retrieval.service import ChatRAGError, ChatRAGService
+from src.retrieval.service import (
+    ChatRAGError,
+    ChatRAGService,
+    ChatRAGSource,
+)
 
 
 class FakeEmbeddingProvider:
@@ -70,10 +74,12 @@ def test_build_context_uses_owner_scoped_retrieval():
             RetrievedChunk(
                 text="safe first chunk",
                 score=0.91,
+                source_key="source-alpha",
             ),
             RetrievedChunk(
                 text="safe second chunk",
                 score=0.82,
+                source_key="source-beta",
             ),
         ]
     )
@@ -94,7 +100,58 @@ def test_build_context_uses_owner_scoped_retrieval():
             "limit": 3,
         }
     ]
-    assert result == ("[Chunk 1]\nsafe first chunk\n\n[Chunk 2]\nsafe second chunk")
+    assert result is not None
+    assert result.context == ("[Source 1]\nsafe first chunk\n\n[Source 2]\nsafe second chunk")
+    assert result.sources == (
+        ChatRAGSource(
+            label="Source 1",
+            source_key="source-alpha",
+        ),
+        ChatRAGSource(
+            label="Source 2",
+            source_key="source-beta",
+        ),
+    )
+
+
+def test_duplicate_source_keys_share_one_label():
+    result = service(
+        store=FakeRetrievalStore(
+            chunks=[
+                RetrievedChunk(
+                    text="first",
+                    score=0.9,
+                    source_key="same-source",
+                ),
+                RetrievedChunk(
+                    text="second",
+                    score=0.8,
+                    source_key="same-source",
+                ),
+                RetrievedChunk(
+                    text="third",
+                    score=0.7,
+                    source_key="other-source",
+                ),
+            ]
+        )
+    ).build_context(
+        message="question",
+        owner_subject="owner-1",
+    )
+
+    assert result is not None
+    assert result.context == ("[Source 1]\nfirst\n\n[Source 1]\nsecond\n\n[Source 2]\nthird")
+    assert result.sources == (
+        ChatRAGSource(
+            label="Source 1",
+            source_key="same-source",
+        ),
+        ChatRAGSource(
+            label="Source 2",
+            source_key="other-source",
+        ),
+    )
 
 
 def test_context_exposes_text_only():
@@ -104,6 +161,7 @@ def test_context_exposes_text_only():
                 RetrievedChunk(
                     text="reference text",
                     score=0.987654,
+                    source_key="private-source-key",
                 )
             ]
         )
@@ -112,10 +170,18 @@ def test_context_exposes_text_only():
         owner_subject="owner-1",
     )
 
-    assert "reference text" in result
-    assert "0.987654" not in result
-    assert "score" not in result.lower()
-    assert "embedding" not in result.lower()
+    assert result is not None
+    assert "reference text" in result.context
+    assert "0.987654" not in result.context
+    assert "score" not in result.context.lower()
+    assert "embedding" not in result.context.lower()
+    assert "private-source-key" not in result.context
+    assert result.sources == (
+        ChatRAGSource(
+            label="Source 1",
+            source_key="private-source-key",
+        ),
+    )
 
 
 def test_context_is_bounded():
@@ -125,6 +191,7 @@ def test_context_is_bounded():
                 RetrievedChunk(
                     text="x" * 200,
                     score=0.5,
+                    source_key="source-long",
                 )
             ]
         ),
@@ -135,7 +202,7 @@ def test_context_is_bounded():
     )
 
     assert result is not None
-    assert len(result) <= 40
+    assert len(result.context) <= 40
 
 
 def test_query_sent_to_embedding_is_bounded():

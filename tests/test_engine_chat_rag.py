@@ -7,7 +7,11 @@ from src.core.engine import (
     AIEngine,
     AIEngineDependencyError,
 )
-from src.retrieval.service import ChatRAGError
+from src.retrieval.service import (
+    ChatRAGError,
+    ChatRAGResult,
+    ChatRAGSource,
+)
 from src.security.base import Principal
 
 PRINCIPAL = Principal(
@@ -107,7 +111,18 @@ class FakeRAGService:
         if self.fail:
             raise ChatRAGError("sensitive retrieval detail")
 
-        return self.context
+        if self.context is None:
+            return None
+
+        return ChatRAGResult(
+            context=self.context,
+            sources=(
+                ChatRAGSource(
+                    label="Source 1",
+                    source_key="source-a",
+                ),
+            ),
+        )
 
 
 def configure(
@@ -160,6 +175,7 @@ def test_rag_false_does_not_call_retrieval(
     )
 
     assert result["response"] == "assistant response"
+    assert "sources" not in result
     assert rag_service.calls == []
     assert gateway.calls[0]["messages"] == [
         {
@@ -186,12 +202,19 @@ def test_rag_true_uses_principal_subject_and_untrusted_context(
         history=history,
     )
 
-    AIEngine().chat(
+    result = AIEngine().chat(
         "question",
         session_id="session-1",
         principal=PRINCIPAL,
         rag=True,
     )
+
+    assert result["sources"] == [
+        {
+            "label": "Source 1",
+            "source_key": "source-a",
+        }
+    ]
 
     assert rag_service.calls == [
         {
@@ -201,6 +224,9 @@ def test_rag_true_uses_principal_subject_and_untrusted_context(
     ]
 
     messages = gateway.calls[0]["messages"]
+
+    assert "source-a" not in str(messages)
+    assert "[Source 1]" in str(messages)
 
     assert messages[0]["role"] == "system"
     assert "untrusted data" in messages[0]["content"].lower()
@@ -234,13 +260,14 @@ def test_rag_no_results_preserves_normal_chat_messages(
         rag_service=rag_service,
     )
 
-    AIEngine().chat(
+    result = AIEngine().chat(
         "question",
         session_id="session-1",
         principal=PRINCIPAL,
         rag=True,
     )
 
+    assert result["sources"] == []
     assert gateway.calls[0]["messages"] == [
         {
             "role": "user",

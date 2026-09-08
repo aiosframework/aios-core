@@ -1,5 +1,5 @@
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from haystack_integrations.components.retrievers.qdrant import (
     QdrantEmbeddingRetriever,
@@ -141,6 +141,17 @@ class HaystackRetrievalStore:
                 "score",
                 None,
             )
+            meta = getattr(
+                document,
+                "meta",
+                None,
+            )
+
+            if not isinstance(meta, Mapping):
+                raise RetrievalStoreError("Vector retrieval returned invalid data.")
+
+            document_owner = meta.get("owner_subject")
+            source_key = meta.get("source_key")
 
             if (
                 not isinstance(text, str)
@@ -148,6 +159,9 @@ class HaystackRetrievalStore:
                 or isinstance(score, bool)
                 or not isinstance(score, (int, float))
                 or not math.isfinite(float(score))
+                or document_owner != normalized_owner
+                or not isinstance(source_key, str)
+                or not source_key.strip()
             ):
                 raise RetrievalStoreError("Vector retrieval returned invalid data.")
 
@@ -155,6 +169,7 @@ class HaystackRetrievalStore:
                 RetrievedChunk(
                     text=text.strip(),
                     score=float(score),
+                    source_key=source_key.strip(),
                 )
             )
 
